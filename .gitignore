@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Runtime local state (lives beside executable)
+data/
+.env
+*.db
+*.db-wal
+*.db-shm
+
+# Packaging & build output
+dist/
+build/
+*.blob
+*.exe
+*.zip
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+*.log

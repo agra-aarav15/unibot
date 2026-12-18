@@ -1,0 +1,36 @@
+{
+  "name": "unibot-app",
+  "version": "0.1.0",
+  "description": "Local-first AI worker that researches niche digital products, builds sellable PDF/ZIP artifacts, and prepares ready-to-list storefront packages on a schedule.",
+  "main": "src/main.js",
+  "type": "commonjs",
+  "license": "MIT",
+  "author": "Aarav Agrawal <aarya121411@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/agra-aarav15/unibot.git"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "start": "node src/main.js",
+    "run:once": "node src/main.js --run-once",
+    "test": "node --test test/*.test.js",
+    "build:sea": "node scripts/build-sea.js"
+  },
+  "bin": {
+    "unibot": "src/main.js"
+  },
+  "keywords": [
+    "local-first",
+    "ai",
+    "digital-products",
+    "ollama",
+    "sqlite"
+  ],
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "postject": "^1.0.0-alpha.6"
+  }
+}

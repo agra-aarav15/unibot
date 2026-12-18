@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>UniBot</title>
+<style>
+  :root {
+    --bg: #f6f5f2;
+    --panel: #ffffff;
+    --ink: #16151a;
+    --muted: #6b6875;
+    --line: #e3e0da;
+    --accent: #6b5ce7;
+    --accent-soft: #efeafe;
+    --good: #0f7a55;
+    --bad: #b3261e;
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #131216;
+      --panel: #1b1a20;
+      --ink: #f2f0f5;
+      --muted: #a09cab;
+      --line: #2c2a33;
+      --accent: #9b8cff;
+      --accent-soft: #26212f;
+      --good: #4cc38a;
+      --bad: #ff7b72;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 15px/1.55 "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 40px 22px 80px; }
+  header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
+  h1 { font-size: 26px; margin: 0; letter-spacing: -0.02em; }
+  .tag { font-size: 12px; color: var(--muted); }
+  .lede { color: var(--muted); margin: 0 0 26px; max-width: 60ch; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 20px 22px;
+    margin-bottom: 18px;
+  }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 14px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .spread { justify-content: space-between; }
+  label { display: block; font-size: 13px; font-weight: 600; margin: 14px 0 6px; }
+  .hint { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+  input, select, textarea {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--bg);
+    color: var(--ink);
+    font: inherit;
+  }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button {
+    font: inherit;
+    font-weight: 600;
+    border: 0;
+    border-radius: 10px;
+    padding: 10px 18px;
+    background: var(--accent);
+    color: #fff;
+    cursor: pointer;
+  }
+  button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  button:disabled { opacity: 0.55; cursor: default; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 4px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .pill.bad { background: transparent; color: var(--bad); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .kv { display: grid; grid-template-columns: 120px 1fr; gap: 6px 14px; font-size: 14px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; word-break: break-word; }
+  .listing {
+    white-space: pre-wrap;
+    font: 13px/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px;
+    max-height: 340px;
+    overflow: auto;
+    margin: 0;
+  }
+  .runs { list-style: none; padding: 0; margin: 0; }
+  .runs li { display: grid; grid-template-columns: 92px 1fr auto; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .runs li:first-child { border-top: 0; }
+  .runs .date { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .runs .meta { color: var(--muted); font-size: 12.5px; }
+  .empty { color: var(--muted); font-size: 14px; }
+  .msg { min-height: 20px; font-size: 13.5px; margin-top: 10px; }
+  .msg.err { color: var(--bad); }
+  .msg.ok { color: var(--good); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+  @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } .runs li { grid-template-columns: 80px 1fr; } }
+  .hidden { display: none !important; }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 5px; font-size: 13px; }
+  footer { color: var(--muted); font-size: 12.5px; margin-top: 30px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>UniBot</h1>
+    <span class="tag">v0.1 · local only</span>
+  </header>
+  <p class="lede">One routine a day: research a niche, build a sellable file, and write the listing. It runs on this PC and stops when this window closes.</p>
+
+  <!-- ONBOARDING -->
+  <section id="onboarding" class="card hidden">
+    <h2>Set up once</h2>
+    <p class="hint" style="margin-top:0">Three fields. You can change all of them later.</p>
+
+    <form id="onboard-form">
+      <label for="source">1. Model source</label>
+      <select id="source" name="source">
+        <option value="ollama">Ollama on this PC (detected)</option>
+        <option value="groq">Groq free-tier API key</option>
+        <option value="gemini">Google Gemini free-tier API key</option>
+      </select>
+      <div class="hint" id="source-hint">Checking for Ollama…</div>
+
+      <div id="key-box" class="hidden">
+        <label for="apiKey" id="key-label">API key</label>
+        <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key" />
+        <div class="hint" id="key-hint"></div>
+      </div>
+
+      <label for="niche">2. Niche</label>
+      <input id="niche" placeholder="e.g. freelance bookkeeping, Notion for students" />
+      <div class="hint">Leave blank and UniBot picks a new niche each day.</div>
+
+      <label for="payout">3. Payout destination (optional)</label>
+      <input id="payout" placeholder="e.g. Gumroad account under @yourname" />
+      <div class="hint">Just a note for your own reference. UniBot never logs in anywhere.</div>
+
+      <div class="row" style="margin-top:20px">
+        <button type="submit" id="onboard-submit">Start UniBot</button>
+        <span class="msg" id="onboard-msg"></span>
+      </div>
+    </form>
+  </section>
+
+  <!-- DASHBOARD -->
+  <section id="dashboard" class="hidden">
+    <div class="card">
+      <div class="row spread">
+        <div>
+          <h2 style="margin-bottom:6px">Status</h2>
+          <div class="row">
+            <span class="pill" id="status-pill"><span class="dot"></span><span id="status-text">Ready</span></span>
+            <span class="tag" id="provider-text"></span>
+          </div>
+        </div>
+        <div class="row">
+          <button id="run-now">Run now</button>
+          <button class="ghost" id="settings-toggle">Settings</button>
+        </div>
+      </div>
+      <p class="hint" id="next-run" style="margin-bottom:0"></p>
+    </div>
+
+    <div class="card" id="today-card">
+      <h2>Today</h2>
+      <div id="today-body" class="empty">No run yet today. It will start on its own, or press <strong>Run now</strong>.</div>
+    </div>
+
+    <div class="card hidden" id="output-card">
+      <div class="row spread">
+        <h2 style="margin:0">Latest package</h2>
+        <span class="tag" id="output-dir"></span>
+      </div>
+      <dl class="kv" id="output-kv" style="margin-top:14px"></dl>
+      <p class="hint">Files are in the outbox folder. Upload the file, paste the listing, set the price.</p>
+      <h2 style="margin-top:18px">Listing</h2>
+      <pre class="listing" id="output-listing"></pre>
+    </div>
+
+    <div class="card">
+      <h2>Past runs</h2>
+      <ul class="runs" id="runs"></ul>
+    </div>
+
+    <div class="card hidden" id="settings-card">
+      <h2>Settings</h2>
+      <form id="settings-form">
+        <div class="grid2">
+          <div>
+            <label for="s-source">Model source</label>
+            <select id="s-source" name="source">
+              <option value="ollama">Ollama on this PC</option>
+              <option value="groq">Groq API key</option>
+              <option value="gemini">Gemini API key</option>
+            </select>
+          </div>
+          <div>
+            <label for="s-hour">Run each day at</label>
+            <select id="s-hour" name="hour"></select>
+          </div>
+        </div>
+        <div id="s-key-box" class="hidden">
+          <label for="s-apiKey">Replace API key</label>
+          <input id="s-apiKey" type="password" autocomplete="off" placeholder="Leave blank to keep the saved key" />
+        </div>
+        <label for="s-niche">Niche</label>
+        <input id="s-niche" placeholder="Blank = you decide" />
+        <label for="s-payout">Payout destination</label>
+        <input id="s-payout" placeholder="Optional note" />
+        <div class="row" style="margin-top:18px">
+          <button type="submit">Save settings</button>
+          <span class="msg" id="settings-msg"></span>
+        </div>
+      </form>
+    </div>
+
+    <footer>
+      Local only: <code>127.0.0.1:4317</code>. Everything lives in the <code>data</code> folder beside UniBot. Delete the folder and nothing is left behind.
+    </footer>
+  </section>
+</div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  let state = null;
+  let lastRunId = null;
+
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const money = (n) => (n == null ? '—' : '$' + Number(n).toFixed(2));
+
+  async function api(path, opts) {
+    const res = await fetch(path, Object.assign({ headers: { 'content-type': 'application/json' } }, opts));
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || res.statusText);
+    return body;
+  }
+
+  function fillHours(selected) {
+    const sel = $('s-hour');
+    if (sel.options.length) return;
+    for (let h = 0; h < 24; h += 1) {
+      const o = document.createElement('option');
+      o.value = String(h);
+      o.textContent = String(h).padStart(2, '0') + ':00';
+      sel.appendChild(o);
+    }
+    sel.value = String(selected ?? 9);
+  }
+
+  function showOnboarding(detect) {
+    $('onboarding').classList.remove('hidden');
+    $('dashboard').classList.add('hidden');
+    $('source-hint').textContent = detect?.ollama
+      ? 'Ollama found on this PC. It is free and private, so it is the default.'
+      : 'Ollama not found. Paste a free-tier key from Groq or Gemini, or install Ollama and reload.';
+    if (!detect?.ollama) $('source').value = 'groq';
+    syncKeyBox();
+  }
+
+  function syncKeyBox() {
+    const src = $('source').value;
+    const needsKey = src !== 'ollama';
+    $('key-box').classList.toggle('hidden', !needsKey);
+    $('key-label').textContent = src === 'groq' ? 'Groq API key' : 'Gemini API key';
+    $('key-hint').textContent =
+      src === 'groq'
+        ? 'Free key at console.groq.com/keys — stored only in .env beside UniBot.'
+        : 'Free key at aistudio.google.com/apikey — stored only in .env beside UniBot.';
+  }
+
+  async function load() {
+    state = await api('/api/state');
+    if (!state.onboardingComplete) {
+      showOnboarding(state.detect);
+      return;
+    }
+    $('onboarding').classList.add('hidden');
+    $('dashboard').classList.remove('hidden');
+    render(state);
+  }
+
+  function render(s) {
+    $('provider-text').textContent = s.provider ? s.provider.label : '';
+    $('next-run').textContent = s.nextRun || '';
+    fillHours(s.settings.hour);
+    $('s-source').value = s.settings.source || 'ollama';
+    $('s-niche').value = s.settings.niche || '';
+    $('s-payout').value = s.settings.payout || '';
+    $('s-key-box').classList.toggle('hidden', $('s-source').value === 'ollama');
+
+    const today = s.today;
+    const running = Boolean(s.running);
+    $('status-text').textContent = running ? 'Working' : today ? (today.status === 'failed' ? 'Last run failed' : 'Idle') : 'Waiting for first run';
+    $('status-pill').classList.toggle('bad', Boolean(today && today.status === 'failed') && !running);
+    $('run-now').disabled = running;
+
+    const todayBody = $('today-body');
+    if (!today) {
+      todayBody.className = 'empty';
+      todayBody.textContent = 'No run yet today. It will start on its own, or press Run now.';
+    } else {
+      todayBody.className = '';
+      todayBody.innerHTML =
+        '<dl class="kv">' +
+        '<dt>Status</dt><dd>' + esc(today.status) + (today.error ? ' — ' + esc(today.error) : '') + '</dd>' +
+        '<dt>Product</dt><dd>' + esc(today.title || '—') + '</dd>' +
+        '<dt>Niche</dt><dd>' + esc(today.niche || '—') + '</dd>' +
+        '</dl>';
+    }
+
+    const latest = s.latest;
+    const outCard = $('output-card');
+    if (latest && latest.outbox_dir) {
+      outCard.classList.remove('hidden');
+      $('output-dir').textContent = latest.outbox_dir;
+      $('output-kv').innerHTML =
+        '<dt>File</dt><dd>' + esc(latest.artifact) + '</dd>' +
+        '<dt>Price</dt><dd>' + money(latest.price_usd) + '</dd>' +
+        '<dt>Format</dt><dd>' + esc((latest.format || '').toUpperCase()) + '</dd>' +
+        '<dt>Made by</dt><dd>' + esc(latest.provider) + ' / ' + esc(latest.model || 'default') + '</dd>';
+      loadListing(latest.id);
+    } else {
+      outCard.classList.add('hidden');
+    }
+
+    const runs = $('runs');
+    if (!s.runs.length) {
+      runs.innerHTML = '<li class="empty">Nothing yet. Today will be the first.</li>';
+    } else {
+      runs.innerHTML = s.runs
+        .map(
+          (r) =>
+            '<li><span class="date">' + esc(r.run_date) + '</span>' +
+            '<span>' + esc(r.title || r.niche || 'Run') +
+            '<div class="meta">' + esc(r.status) + (r.error ? ' — ' + esc(r.error) : '') + '</div></span>' +
+            '<span class="meta">' + money(r.price_usd) + '</span></li>'
+        )
+        .join('');
+    }
+  }
+
+  async function loadListing(runId) {
+    if (runId === lastRunId) return;
+    lastRunId = runId;
+    try {
+      const body = await api('/api/listing?run=' + encodeURIComponent(runId));
+      $('output-listing').textContent = body.markdown || '(listing file missing)';
+    } catch (err) {
+      $('output-listing').textContent = 'Could not read listing: ' + err.message;
+    }
+  }
+
+  $('source').addEventListener('change', syncKeyBox);
+  $('s-source').addEventListener('change', () => {
+    $('s-key-box').classList.toggle('hidden', $('s-source').value === 'ollama');
+  });
+
+  $('onboard-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = $('onboard-msg');
+    msg.className = 'msg';
+    msg.textContent = 'Starting…';
+    $('onboard-submit').disabled = true;
+    try {
+      const source = $('source').value;
+      await api('/api/onboard', {
+        method: 'POST',
+        body: JSON.stringify({
+          source,
+          apiKey: $('apiKey').value.trim(),
+          niche: $('niche').value.trim(),
+          payout: $('payout').value.trim()
+        })
+      });
+      await load();
+    } catch (err) {
+      msg.className = 'msg err';
+      msg.textContent = err.message;
+      $('onboard-submit').disabled = false;
+    }
+  });
+
+  $('run-now').addEventListener('click', async () => {
+    $('run-now').disabled = true;
+    $('status-text').textContent = 'Working';
+    try {
+      await api('/api/run-now', { method: 'POST', body: '{}' });
+      await load();
+    } catch (err) {
+      $('status-text').textContent = 'Error: ' + err.message;
+    } finally {
+      $('run-now').disabled = false;
+    }
+  });
+
+  $('settings-toggle').addEventListener('click', () => {
+    $('settings-card').classList.toggle('hidden');
+  });
+
+  $('settings-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = $('settings-msg');
+    msg.className = 'msg';
+    msg.textContent = 'Saving…';
+    try {
+      await api('/api/settings', {
+        method: 'POST',
+        body: JSON.stringify({
+          source: $('s-source').value,
+          apiKey: $('s-apiKey').value.trim(),
+          hour: Number($('s-hour').value),
+          niche: $('s-niche').value.trim(),
+          payout: $('s-payout').value.trim()
+        })
+      });
+      $('s-apiKey').value = '';
+      msg.className = 'msg ok';
+      msg.textContent = 'Saved.';
+      await load();
+    } catch (err) {
+      msg.className = 'msg err';
+      msg.textContent = err.message;
+    }
+  });
+
+  load().catch((err) => {
+    document.body.insertAdjacentHTML('afterbegin', '<p style="color:#b3261e;padding:20px">UniBot could not reach its local server: ' + esc(err.message) + '</p>');
+  });
+  setInterval(() => { if (state && state.onboardingComplete) load().catch(() => {}); }, 7000);
+})();
+</script>
+</body>
+</html>
