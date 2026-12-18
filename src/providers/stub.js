@@ -59,12 +59,31 @@ function detectTask(system, prompt) {
  * One stub "session" per niche: research, produce and listing all come back
  * describing the same product, the way a real model would. The niche in the
  * prompt wins; otherwise the topic is derived from `niche` then the prompt.
+ *
+ * When the user names a niche we never swap in an unrelated sample topic, so a
+ * dry run against "etsy digital sellers" produces an Etsy product, not
+ * whatever topic happened to hash out.
  */
 function topicFor({ niche, prompt }) {
   const requested = extractRequestedNiche(prompt) || niche;
+  if (requested) {
+    const stated = requested.toLowerCase().trim();
+    const known = SAMPLE_TOPICS.find(
+      (t) => t.niche === stated || stated.includes(t.niche) || t.niche.includes(stated)
+    );
+    return {
+      requested,
+      topic: known || {
+        niche: requested,
+        painPoint: `The same ${requested} task restarts from a blank page every cycle`,
+        angle: `A reusable ${requested} workflow with a checklist that survives a busy week`,
+        audience: `People working in ${requested} who handle this themselves`
+      }
+    };
+  }
   return {
-    requested: requested || null,
-    topic: pickTopic(requested || String(prompt).slice(0, 120))
+    requested: null,
+    topic: pickTopic(String(prompt).slice(0, 120))
   };
 }
 
@@ -204,10 +223,6 @@ function titleCase(s) {
     .filter(Boolean)
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(' ');
-}
-
-function partsTitle(angle) {
-  return String(angle).split(/\s+/).slice(0, 3).map(titleCase).join(' ');
 }
 
 function nicheTag(niche) {

@@ -88,6 +88,11 @@ function main() {
   ]);
 
   step('Assembling release folder');
+  // Drop anything a previous smoke test left behind (.env, data/) so the
+  // release folder only ever holds what the zip ships.
+  for (const stale of ['data', '.env']) {
+    fs.rmSync(path.join(dist, stale), { recursive: true, force: true });
+  }
   for (const file of ['start.cmd', 'LICENSE', 'README.md']) {
     fs.copyFileSync(path.join(root, file), path.join(dist, file));
   }
