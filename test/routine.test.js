@@ -185,6 +185,53 @@ test('routine: payout note from settings reaches the listing file', async () => 
   }
 });
 
+test('routine: clean stub run stays on one niche across research, produce, and listing', async () => {
+  const config = tmpConfig();
+  const store = openStore(':memory:');
+  try {
+    const provider = createStubProvider();
+    const result = await runRoutine({ store, config, provider, runDate: '2026-12-19', niche: null, log: quiet });
+    const slug = slugify(result.product.title);
+    assert.equal(result.idea.niche, 'freelance bookkeeping');
+    assert.equal(result.product.title, 'Freelance Bookkeeping Playbook');
+    assert.match(result.listing.title, /^Freelance Bookkeeping Playbook/);
+    assert.equal(path.basename(result.artifactPath), `${slug}.pdf`);
+
+    const listingJson = JSON.parse(fs.readFileSync(path.join(result.outboxDir, 'listing.json'), 'utf8'));
+    assert.equal(listingJson.idea.niche, 'freelance bookkeeping');
+    assert.equal(listingJson.product.title, 'Freelance Bookkeeping Playbook');
+    assert.match(listingJson.listing.title, /^Freelance Bookkeeping Playbook/);
+    assert.match(listingJson.listing.gumroad.name, /^Freelance Bookkeeping Playbook/);
+    assert.match(listingJson.listing.itch.title, /^Freelance Bookkeeping Playbook/);
+  } finally {
+    store.close();
+    config.cleanup();
+  }
+});
+
+test('routine: clean stub run respects requested niche even when stub has no niche option', async () => {
+  const config = tmpConfig();
+  const store = openStore(':memory:');
+  try {
+    const provider = createStubProvider();
+    const result = await runRoutine({
+      store,
+      config,
+      provider,
+      runDate: '2026-12-19',
+      niche: 'etsy digital sellers',
+      log: quiet
+    });
+    assert.equal(result.idea.niche, 'etsy digital sellers');
+    assert.equal(result.product.title, 'Etsy Digital Sellers Playbook');
+    assert.match(result.listing.title, /^Etsy Digital Sellers Playbook/);
+    assert.match(result.listing.description, /Etsy sellers/i);
+  } finally {
+    store.close();
+    config.cleanup();
+  }
+});
+
 test('routine: helpers clamp junk from a weak model', () => {
   assert.equal(slugify('  The Etsy (Audit) Pack!! '), 'the-etsy-audit-pack');
   assert.equal(slugify(''), 'product');

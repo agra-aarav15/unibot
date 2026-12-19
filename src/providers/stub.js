@@ -96,6 +96,9 @@ function extractRequestedNiche(prompt) {
 }
 
 function createStubProvider({ niche = '', model = 'stub-deterministic' } = {}) {
+  let sessionRequested = null;
+  let sessionTopic = null;
+
   return {
     name: 'stub',
     model,
@@ -107,7 +110,21 @@ function createStubProvider({ niche = '', model = 'stub-deterministic' } = {}) {
     },
     async complete({ system = '', prompt = '' }) {
       const task = detectTask(system, prompt);
-      const { requested, topic } = topicFor({ niche, prompt });
+      const explicit = extractRequestedNiche(prompt);
+      let requested;
+      let topic;
+      if (explicit || niche) {
+        ({ requested, topic } = topicFor({ niche, prompt }));
+        sessionRequested = requested;
+        sessionTopic = topic;
+      } else if (task !== 'research' && sessionTopic) {
+        requested = sessionRequested;
+        topic = sessionTopic;
+      } else {
+        ({ requested, topic } = topicFor({ niche, prompt }));
+        sessionRequested = requested;
+        sessionTopic = topic;
+      }
       const productTitle = `${titleCase(requested || topic.niche)} Playbook`;
 
       if (task === 'research') {

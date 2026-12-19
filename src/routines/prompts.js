@@ -48,12 +48,15 @@ Rules: 4-6 sections, concrete steps, no filler, no invented statistics, no incom
 
 function producePrompt({ idea }) {
   return [
+    idea && idea.niche ? `Requested niche: ${idea.niche}` : '',
     `Product: ${idea.angle}`,
     `Buyer: ${idea.buyer}`,
     `Problem: ${idea.painPoint}`,
     `Outline to follow: ${(idea.outline || []).join(' | ')}`,
     'Write the full product as JSON now.'
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 const LISTING_SYSTEM = `task:listing
@@ -75,6 +78,7 @@ function listingPrompt({ product, idea, format, archetypeNote }) {
       ? 'a ZIP template pack (README, templates, checklist, structured data files)'
       : 'a multi-page PDF';
   return [
+    idea && idea.niche ? `Requested niche: ${idea.niche}` : '',
     `Product title: ${product.title}`,
     `Subtitle: ${product.subtitle || ''}`,
     `It is ${included}.`,

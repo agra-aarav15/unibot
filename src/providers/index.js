@@ -14,7 +14,7 @@ const { assertProviderShape } = require('./types');
  *
  * `auto` is resolved by probeAuto() during onboarding and never stored as-is.
  */
-function createProvider(source, { config, model } = {}) {
+function createProvider(source, { config, model, niche } = {}) {
   const secrets = (config && config.secrets) || {};
   switch (source) {
     case 'ollama':
@@ -26,7 +26,7 @@ function createProvider(source, { config, model } = {}) {
     case 'gemini':
       return assertProviderShape(createGeminiProvider({ apiKey: secrets.geminiApiKey, model: model || undefined }));
     case 'stub':
-      return assertProviderShape(createStubProvider({ model: model || 'stub-deterministic' }));
+      return assertProviderShape(createStubProvider({ niche: niche || '', model: model || 'stub-deterministic' }));
     default:
       throw new Error(`unknown provider source: ${source}`);
   }

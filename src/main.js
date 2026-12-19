@@ -122,7 +122,8 @@ async function main() {
 
   function makeProvider() {
     const settings = store.getSetting('provider', {});
-    return createProvider(resolveProviderSource(), { config, model: settings.model || config.modelHint });
+    const niche = store.getSetting('niche', '') || '';
+    return createProvider(resolveProviderSource(), { config, model: settings.model || config.modelHint, niche });
   }
 
   const routineHandler = async (job, payload) => {
