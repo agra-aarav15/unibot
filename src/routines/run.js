@@ -265,6 +265,11 @@ async function runRoutine({
   niche = null,
   log = console,
   author = 'UniBot',
+  // A team run hands in the brief Market Research already produced, so the
+  // build step does not research the same idea twice.
+  idea: givenIdea = null,
+  // Called at each stage with the data finished so far, so a caller can save
+  // partial output while the later steps are still thinking.
   onStage = () => {}
 }) {
   const runId = newRunId();
@@ -280,16 +285,23 @@ async function runRoutine({
   });
 
   try {
-    onStage('research');
-    const recent = store.listRuns(8).map((r) => r.title).filter(Boolean);
-    const researchRaw = await provider.complete({
-      system: prompts.RESEARCH_SYSTEM,
-      prompt: prompts.researchPrompt({ niche, recentTitles: recent, runDate }),
-      temperature: 0.8,
-      maxTokens: 1_200
-    });
-    const idea = ensureIdea(parseJsonLoose(researchRaw), niche);
+    let idea;
+    if (givenIdea && typeof givenIdea === 'object') {
+      onStage('research', { idea: givenIdea, reused: true });
+      idea = ensureIdea(givenIdea, niche);
+    } else {
+      onStage('research');
+      const recent = store.listRuns(8).map((r) => r.title).filter(Boolean);
+      const researchRaw = await provider.complete({
+        system: prompts.RESEARCH_SYSTEM,
+        prompt: prompts.researchPrompt({ niche, recentTitles: recent, runDate }),
+        temperature: 0.8,
+        maxTokens: 1_200
+      });
+      idea = ensureIdea(parseJsonLoose(researchRaw), niche);
+    }
     log.log?.(`[run ${runDate}] idea: ${idea.angle}`);
+    onStage('research:done', { idea });
 
     onStage('produce');
     // ZIP packs and PDFs share the same prose; the pack adds templates on top.
@@ -300,6 +312,7 @@ async function runRoutine({
       maxTokens: 3_000
     });
     const product = ensureProduct(parseJsonLoose(produceRaw), idea);
+    onStage('produce:done', { idea, product });
 
     onStage('listing');
     const listingRaw = await provider.complete({
@@ -309,6 +322,7 @@ async function runRoutine({
       maxTokens: 1_500
     });
     const listing = ensureListing(parseJsonLoose(listingRaw), { product, idea });
+    onStage('listing:done', { idea, product, listing });
 
     onStage('write');
     const slug = slugify(product.title);
@@ -364,6 +378,14 @@ async function runRoutine({
     });
     store.setSetting('lastRun', { runId, runDate, title: product.title, at: nowIso() });
     log.log?.(`[run ${runDate}] wrote ${relArtifact}`);
+    onStage('done', {
+      idea,
+      product,
+      listing,
+      run: finished,
+      artifact: relArtifact,
+      outboxDir: relOutbox
+    });
     return { run: finished, idea, product, listing, artifactPath, outboxDir };
   } catch (err) {
     store.finishRun(runId, {

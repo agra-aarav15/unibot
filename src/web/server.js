@@ -6,6 +6,8 @@ const http = require('node:http');
 
 const { localDateKey } = require('../core/scheduler');
 const { probeAuto, probeAll } = require('../providers');
+const { AGENTS } = require('../team/agents');
+const { loadTeam } = require('../team/team');
 
 const MAX_BODY = 64 * 1024;
 
@@ -65,6 +67,8 @@ function createServer({
   getStatus,
   onRunNow,
   onSettingsSaved,
+  // Optional: start a team for an idea; resolves once the run is queued.
+  onStartTeam = null,
   log = console
 }) {
   const allowHost = new Set([
@@ -113,7 +117,40 @@ function createServer({
       },
       today,
       latest: store.latestSuccess(),
-      runs: store.listRuns(20)
+      runs: store.listRuns(20),
+      team: teamPayload()
+    };
+  }
+
+  /**
+   * The roster merged with its saved rows. Status only ever reflects real
+   * events: `not-wired` is set at start for agents the engine cannot run.
+   */
+  function teamPayload() {
+    const saved = loadTeam(store);
+    const rows = new Map(saved.agents.map((a) => [a.id, a]));
+    return {
+      idea: saved.idea,
+      startedAt: saved.startedAt,
+      finishedAt: saved.finishedAt,
+      runId: saved.runId,
+      runDate: saved.runDate,
+      agents: AGENTS.map((meta) => {
+        const row = rows.get(meta.id) || {};
+        return {
+          id: meta.id,
+          name: meta.name,
+          role: meta.role,
+          engine: meta.engine,
+          engineNote: meta.engineNote,
+          icon: meta.icon,
+          task: row.task || '',
+          status: row.status || (meta.engine === 'not-wired' ? 'not-wired' : 'idle'),
+          output: row.output || null,
+          error: row.error || null,
+          updatedAt: row.updatedAt || null
+        };
+      })
     };
   }
 
@@ -195,7 +232,39 @@ function createServer({
           json(res, 403, { error: 'cross-origin write rejected' });
           return;
         }
-        const body = await readBody(req);
+        let body;
+        try {
+          body = await readBody(req);
+        } catch (err) {
+          json(res, 400, { error: String((err && err.message) || 'bad request body') });
+          return;
+        }
+
+        // ---- team: one idea in, six agents out
+        if (url.pathname === '/api/team/start') {
+          if (!onStartTeam) {
+            json(res, 503, { error: 'team runs are not available in this process' });
+            return;
+          }
+          if (!store.getSetting('provider', null)) {
+            json(res, 409, { error: 'finish setup first so the agents have a model to run on' });
+            return;
+          }
+          const idea = String(body.idea || '').replace(/\s+/g, ' ').trim();
+          if (idea.length < 3) {
+            json(res, 400, { error: 'type an idea (a few words is enough)' });
+            return;
+          }
+          const job = await onStartTeam(idea.slice(0, 400));
+          json(res, 200, { ok: true, job, team: teamPayload() });
+          return;
+        }
+
+        if (url.pathname === '/api/team/reset') {
+          store.setSetting('team', null);
+          json(res, 200, { ok: true, team: teamPayload() });
+          return;
+        }
 
         if (url.pathname === '/api/onboard') {
           const source = String(body.source || '');

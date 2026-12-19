@@ -69,10 +69,30 @@ You list it under your own seller account. UniBot never logs in anywhere and nev
 
 ---
 
+## Idea → team
+
+Type one idea into the box at the top of the dashboard and press **Build my team**. Six agents appear, each with its own task, status and output:
+
+| Agent | Job | State in v0.1 |
+| :--- | :--- | :--- |
+| **Market Research** | Find the buyer, the pain and the angle | **Wired** — the real research step; its brief also seeds the build |
+| **Coding** | Turn the brief into a working product | **Wired** — writes the PDF or ZIP artifact |
+| **Marketing** | Write the storefront listing | **Wired** — Gumroad copy plus the itch.io fallback |
+| **Sales** | First outreach and follow-up | Not wired — dashboard and task only |
+| **Operations** | Queue, schedule, retries, crash recovery | **Wired** — reports the durable job queue |
+| **Finance** | Price and track earnings | Not wired — no seller account is connected |
+
+Click any card for its panel: the task, its live status, and its own output. Every panel says plainly whether the agent is wired to the engine or not yet.
+
+The team runs on the same engine as the daily routine (`research → produce → listing → write`), and each stage is written to that agent's row while it happens, so the dashboard reflects the real step, not a fake progress bar.
+
+---
+
 ## Dashboard
 
 One page at `http://127.0.0.1:4317`:
 
+- **idea box and the six-agent team** (see above)
 - today's run and its status (including the error when one fails)
 - the latest package: artifact name, format, price, and the listing text
 - past runs, newest first
@@ -102,7 +122,7 @@ Keys are written only to `.env` beside the app (never to SQLite, never to the br
 | `npm start` | Server + scheduler on `127.0.0.1:4317` |
 | `npm run run:once` | Run the routine once, print the output path, exit |
 | `node src/main.js --run-once --provider stub` | Same, offline, deterministic |
-| `npm test` | 55 tests: store, job loop, scheduler, providers, PDF/ZIP writers, routine, HTTP guards |
+| `npm test` | 68 tests: store, job loop, scheduler, providers, PDF/ZIP writers, routine, team, HTTP guards |
 | `npm run build:sea` | Build `dist/unibot.exe` + release zip |
 
 Flags: `--provider NAME`, `--port N`, `--no-browser`, `--version`, `--help`.

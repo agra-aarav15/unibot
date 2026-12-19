@@ -9,6 +9,7 @@ const http = require('node:http');
 
 const { openStore } = require('../src/store');
 const { createServer } = require('../src/web/server');
+const { startTeam } = require('../src/team/team');
 
 const quiet = { log: () => {}, error: () => {} };
 
@@ -231,6 +232,97 @@ test('server: unknown route is a 404 json', async () => {
     const res = await request(port, '/nope');
     assert.equal(res.status, 404);
     assert.equal(res.json.error, 'not found');
+  } finally {
+    server.close();
+    env.store.close();
+    env.cleanup();
+  }
+});
+
+test('server: /api/state carries the six-agent team, with unwired agents marked', async () => {
+  const env = makeEnv();
+  const { server, port } = await start(env);
+  try {
+    const res = await request(port, '/api/state');
+    assert.equal(res.status, 200);
+    assert.equal(res.json.team.agents.length, 6);
+    assert.deepEqual(
+      res.json.team.agents.map((a) => a.id),
+      ['research', 'coding', 'marketing', 'sales', 'operations', 'finance']
+    );
+    const by = Object.fromEntries(res.json.team.agents.map((a) => [a.id, a]));
+    assert.equal(by.sales.status, 'not-wired');
+    assert.equal(by.finance.status, 'not-wired');
+    assert.match(by.finance.engineNote, /Not wired/);
+    assert.equal(by.research.engine, 'wired');
+    assert.ok(by.research.task);
+  } finally {
+    server.close();
+    env.store.close();
+    env.cleanup();
+  }
+});
+
+test('server: /api/team/start hands the idea to the callback and saves the roster', async () => {
+  const env = makeEnv();
+  const seen = [];
+  const { server, port } = await start(env, {
+    onStartTeam: async (idea) => {
+      seen.push(idea);
+      startTeam(env.store, { idea });
+      return 'job_team_1';
+    }
+  });
+  try {
+    const tooShort = await request(port, '/api/team/start', { method: 'POST', body: { idea: 'a' } });
+    assert.equal(tooShort.status, 400);
+
+    const ok = await request(port, '/api/team/start', {
+      method: 'POST',
+      body: { idea: '  a meal  prep planner for students ' }
+    });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.json.job, 'job_team_1');
+    assert.deepEqual(seen, ['a meal prep planner for students']);
+    assert.equal(ok.json.team.idea, 'a meal prep planner for students');
+    assert.equal(ok.json.team.agents.length, 6);
+
+    const state = await request(port, '/api/state');
+    assert.equal(state.json.team.idea, 'a meal prep planner for students');
+  } finally {
+    server.close();
+    env.store.close();
+    env.cleanup();
+  }
+});
+
+test('server: /api/team/start needs setup first and rejects a bad body', async () => {
+  const env = makeEnv({ onboarded: false });
+  const { server, port } = await start(env, { onStartTeam: async () => 'job_x' });
+  try {
+    const notReady = await request(port, '/api/team/start', { method: 'POST', body: { idea: 'meal prep' } });
+    assert.equal(notReady.status, 409);
+
+    env.store.setSetting('provider', { source: 'ollama', model: '' });
+    const badBody = await request(port, '/api/team/start', {
+      method: 'POST',
+      body: 'not json',
+      headers: { 'content-type': 'application/json' }
+    });
+    assert.equal(badBody.status, 400);
+  } finally {
+    server.close();
+    env.store.close();
+    env.cleanup();
+  }
+});
+
+test('server: team routes are off when no handler is wired', async () => {
+  const env = makeEnv();
+  const { server, port } = await start(env);
+  try {
+    const res = await request(port, '/api/team/start', { method: 'POST', body: { idea: 'meal prep' } });
+    assert.equal(res.status, 503);
   } finally {
     server.close();
     env.store.close();

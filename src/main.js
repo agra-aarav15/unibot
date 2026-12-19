@@ -10,6 +10,7 @@ const { JobLoop } = require('./core/jobLoop');
 const { Scheduler, localDateKey, enqueueDailyRun } = require('./core/scheduler');
 const { createProvider, probeAuto } = require('./providers');
 const { runRoutine } = require('./routines/run');
+const { runTeam } = require('./team/team');
 const { createServer } = require('./web/server');
 
 const VERSION = '0.1.0';
@@ -145,9 +146,32 @@ async function main() {
     };
   };
 
+  /**
+   * A team run. The research -> produce -> listing -> write chain is the same
+   * engine as the daily routine; the difference is that every stage is also
+   * written onto that agent's dashboard row while it happens.
+   */
+  const teamHandler = async (job, payload) => {
+    const provider = makeProvider();
+    const out = await runTeam({
+      store,
+      config,
+      provider,
+      idea: payload.idea,
+      runDate: payload.runDate || job.run_date || localDateKey(),
+      log
+    });
+    if (out.error) throw new Error(out.error);
+    return {
+      runId: out.result.run.id,
+      title: out.result.run.title,
+      artifact: out.result.run.artifact
+    };
+  };
+
   const loop = new JobLoop({
     store,
-    handlers: { 'daily-run': routineHandler },
+    handlers: { 'daily-run': routineHandler, 'team-run': teamHandler },
     log,
     idleMs: 30_000
   });
@@ -239,6 +263,24 @@ async function main() {
     onSettingsSaved: () => {
       scheduler.tick();
       loop.kick();
+    },
+    onStartTeam: async (idea) => {
+      const today = localDateKey();
+      const key = `team:${today}:${Date.now()}`;
+      const job = store.enqueueJob({
+        kind: 'team-run',
+        payload: { idea, runDate: today },
+        runDate: today,
+        idempotencyKey: key
+      });
+      running = true;
+      loop
+        .drain()
+        .catch((err) => log.error(err))
+        .finally(() => {
+          running = false;
+        });
+      return job.id;
     },
     log
   });
