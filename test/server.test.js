@@ -157,6 +157,29 @@ test('server: onboarding requires a key when the source is not ollama', async ()
   }
 });
 
+test('server: the offline sample source finishes setup with no key', async () => {
+  const env = makeEnv({ onboarded: false });
+  const { server, port } = await start(env, { onStartTeam: async () => 'job_stub' });
+  try {
+    const res = await request(port, '/api/onboard', {
+      method: 'POST',
+      body: { source: 'stub', apiKey: '', niche: 'etsy', payout: '' }
+    });
+    assert.equal(res.status, 200);
+    assert.equal(env.store.getSetting('onboardingComplete'), true);
+    assert.equal(env.store.getSetting('provider').source, 'stub');
+    assert.equal(env.config.savedEnv.GROQ_API_KEY, undefined, 'no key is written for the stub');
+
+    // The team can then be started: the setup gate is provider-based, not key-based.
+    const team = await request(port, '/api/team/start', { method: 'POST', body: { idea: 'a meal prep planner' } });
+    assert.equal(team.status, 200);
+  } finally {
+    server.close();
+    env.store.close();
+    env.cleanup();
+  }
+});
+
 test('server: cross-origin writes are rejected', async () => {
   const env = makeEnv();
   const { server, port } = await start(env);
@@ -239,7 +262,7 @@ test('server: unknown route is a 404 json', async () => {
   }
 });
 
-test('server: /api/state carries the six-agent team, with unwired agents marked', async () => {
+test('server: /api/state carries the six-agent team, all wired', async () => {
   const env = makeEnv();
   const { server, port } = await start(env);
   try {
@@ -251,9 +274,12 @@ test('server: /api/state carries the six-agent team, with unwired agents marked'
       ['research', 'coding', 'marketing', 'sales', 'operations', 'finance']
     );
     const by = Object.fromEntries(res.json.team.agents.map((a) => [a.id, a]));
-    assert.equal(by.sales.status, 'not-wired');
-    assert.equal(by.finance.status, 'not-wired');
-    assert.match(by.finance.engineNote, /Not wired/);
+    assert.equal(by.sales.engine, 'wired');
+    assert.equal(by.finance.engine, 'wired');
+    assert.equal(by.sales.status, 'idle');
+    assert.equal(by.finance.status, 'idle');
+    assert.match(by.finance.engineNote, /pricing\.csv/);
+    assert.match(by.sales.engineNote, /never sends/i);
     assert.equal(by.research.engine, 'wired');
     assert.ok(by.research.task);
   } finally {

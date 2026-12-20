@@ -16,7 +16,7 @@ const { createServer } = require('./web/server');
 const VERSION = '0.1.0';
 
 function parseArgs(argv) {
-  const args = { runOnce: false, provider: null, port: null, noBrowser: false, openOnly: false };
+  const args = { runOnce: false, provider: null, port: null, noBrowser: false, openOnly: false, team: null };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === '--run-once') args.runOnce = true;
@@ -25,6 +25,7 @@ function parseArgs(argv) {
     else if (a === '--version' || a === '-v') args.version = true;
     else if (a === '--provider') args.provider = argv[++i];
     else if (a === '--port') args.port = Number(argv[++i]);
+    else if (a === '--team') args.team = argv[++i];
   }
   return args;
 }
@@ -86,6 +87,7 @@ async function main() {
         'Usage: unibot [options]',
         '',
         '  --run-once        Run one routine now, print the result, exit',
+        '  --team "IDEA"     Run the whole six-agent team for one idea, print what each agent wrote, exit',
         '  --provider NAME   Force a provider: ollama | groq | gemini | stub',
         '  --port N          Override the dashboard port (default 4317)',
         '  --no-browser      Do not open a browser window',
@@ -136,6 +138,7 @@ async function main() {
       provider,
       runDate: payload.runDate || job.run_date || localDateKey(),
       niche: settings || null,
+      storefrontLink: store.getSetting('storefrontLink', '') || '',
       log
     });
     return {
@@ -190,6 +193,38 @@ async function main() {
   scheduler.onQueued = () => loop.kick();
 
   // ---- one-shot mode -------------------------------------------------------
+  if (args.team) {
+    const out = await runTeam({
+      store,
+      config,
+      provider: makeProvider(),
+      idea: args.team,
+      runDate: localDateKey(),
+      log
+    });
+    if (out.error) {
+      console.error('Team run failed:', out.error);
+      store.close();
+      process.exitCode = 1;
+      return;
+    }
+    const run = out.result.run;
+    console.log('');
+    console.log(`Done. ${run.artifact} (${run.format}) for $${Number(run.price_usd).toFixed(2)}`);
+    console.log(`Folder: ${out.result.outboxDir}`);
+    console.log('');
+    for (const agent of out.team.agents) {
+      console.log(`  ${agent.status === 'done' ? '✓' : agent.status === 'failed' ? '✗' : '·'} ${agent.id.padEnd(10)} ${agent.status}`);
+    }
+    console.log('');
+    console.log('Files:');
+    for (const name of out.result.files.concat([path.basename(out.result.artifactPath)]).sort()) {
+      console.log(`  ${path.join(out.result.outboxDir, name)}`);
+    }
+    store.close();
+    return;
+  }
+
   if (args.runOnce) {
     loop.store.recoverRunningJobs();
     if (resolveProviderSource() === 'stub' && !args.provider) {

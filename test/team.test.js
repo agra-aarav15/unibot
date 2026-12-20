@@ -33,9 +33,10 @@ test('team: the roster is exactly the six agents, in order', () => {
     assert.ok(['wired', 'not-wired'].includes(agent.engine));
     assert.ok(agent.engineNote, `${agent.id} explains what it can do`);
   }
+  assert.deepEqual(AGENTS.filter((a) => a.engine === 'not-wired').map((a) => a.id), []);
   assert.deepEqual(
-    AGENTS.filter((a) => a.engine === 'not-wired').map((a) => a.id),
-    ['sales', 'finance']
+    AGENTS.filter((a) => a.engine !== 'wired').map((a) => a.id),
+    []
   );
 });
 
@@ -53,17 +54,17 @@ test('team: cleanIdea trims, collapses whitespace and caps length', () => {
   assert.equal(cleanIdea('x'.repeat(900)).length, 400);
 });
 
-test('team: startTeam parks the unwired agents and queues the wired ones', () => {
+test('team: startTeam queues every agent, sales and finance included', () => {
   const store = openStore(':memory:');
   try {
     const team = startTeam(store, { idea: 'a meal prep planner for students' });
     const by = Object.fromEntries(team.agents.map((a) => [a.id, a]));
-    assert.equal(by.research.status, 'queued');
-    assert.equal(by.operations.status, 'queued');
-    assert.equal(by.sales.status, 'not-wired');
-    assert.equal(by.finance.status, 'not-wired');
-    assert.equal(by.finance.output.note, NOT_WIRED_MESSAGE);
+    for (const id of ['research', 'coding', 'marketing', 'sales', 'operations', 'finance']) {
+      assert.equal(by[id].status, 'queued', `${id} is queued, not parked`);
+    }
     assert.ok(by.sales.task);
+    assert.ok(by.finance.task);
+    assert.equal(by.finance.output, null);
     assert.ok(team.startedAt);
     assert.equal(team.finishedAt, null);
 
@@ -119,8 +120,18 @@ test('team: a full run fills research, coding, marketing and operations', async 
     assert.equal(by.operations.output.totalRuns, 1);
     assert.equal(by.operations.output.scheduleHour, null);
 
-    assert.equal(by.sales.status, 'not-wired');
-    assert.equal(by.finance.status, 'not-wired');
+    assert.equal(by.sales.status, 'done');
+    assert.ok(by.sales.output.subject);
+    assert.ok(by.sales.output.message.length > 40);
+    assert.equal(by.sales.output.followUps.length, 3);
+    assert.ok(fs.existsSync(path.join(config.dataDir, 'outbox', '2026-12-20', 'outreach.md')));
+
+    assert.equal(by.finance.status, 'done');
+    assert.ok(by.finance.output.priceUsd > 0);
+    assert.ok(by.finance.output.marginUsd > 0);
+    assert.ok(by.finance.output.marginUsd < by.finance.output.priceUsd);
+    assert.match(by.finance.output.salesSource, /no seller account/i);
+    assert.ok(fs.existsSync(path.join(config.dataDir, 'outbox', '2026-12-20', 'finance.md')));
 
     assert.ok(out.team.finishedAt);
     assert.equal(out.team.runId, out.result.run.id);
@@ -160,8 +171,8 @@ test('team: a failing provider marks running agents failed and keeps the rest ho
     assert.match(by.research.error, /model unreachable/);
     assert.equal(by.coding.status, 'idle');
     assert.equal(by.marketing.status, 'idle');
-    assert.equal(by.sales.status, 'not-wired');
-    assert.equal(by.finance.status, 'not-wired');
+    assert.equal(by.sales.status, 'idle');
+    assert.equal(by.finance.status, 'idle');
     assert.ok(out.team.finishedAt);
   } finally {
     store.close();

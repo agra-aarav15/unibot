@@ -11,6 +11,11 @@ const { loadTeam } = require('../team/team');
 
 const MAX_BODY = 64 * 1024;
 
+// Free sources first. `stub` is the offline one: no key, no download, useful
+// for a first look and for the tests.
+const PROVIDER_SOURCES = ['ollama', 'groq', 'gemini', 'stub'];
+const KEYED_SOURCES = ['groq', 'gemini'];
+
 function readFileSafe(file) {
   try {
     return fs.readFileSync(file, 'utf8');
@@ -268,16 +273,16 @@ function createServer({
 
         if (url.pathname === '/api/onboard') {
           const source = String(body.source || '');
-          if (!['ollama', 'groq', 'gemini'].includes(source)) {
+          if (!PROVIDER_SOURCES.includes(source)) {
             json(res, 400, { error: 'pick a model source' });
             return;
           }
           const apiKey = String(body.apiKey || '').trim();
-          if (source !== 'ollama' && !apiKey) {
+          if (KEYED_SOURCES.includes(source) && !apiKey) {
             json(res, 400, { error: 'that source needs an API key' });
             return;
           }
-          if (apiKey) {
+          if (apiKey && KEYED_SOURCES.includes(source)) {
             const envKey = source === 'groq' ? 'GROQ_API_KEY' : 'GEMINI_API_KEY';
             config.saveEnv({ [envKey]: apiKey });
           }
@@ -293,12 +298,12 @@ function createServer({
 
         if (url.pathname === '/api/settings') {
           const source = String(body.source || '');
-          if (source && !['ollama', 'groq', 'gemini'].includes(source)) {
+          if (source && !PROVIDER_SOURCES.includes(source)) {
             json(res, 400, { error: 'unknown source' });
             return;
           }
           const apiKey = String(body.apiKey || '').trim();
-          if (apiKey) {
+          if (apiKey && KEYED_SOURCES.includes(source)) {
             const envKey = source === 'groq' ? 'GROQ_API_KEY' : 'GEMINI_API_KEY';
             config.saveEnv({ [envKey]: apiKey });
           }

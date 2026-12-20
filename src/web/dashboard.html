@@ -225,6 +225,7 @@
         <option value="ollama">Ollama on this PC (detected)</option>
         <option value="groq">Groq free-tier API key</option>
         <option value="gemini">Google Gemini free-tier API key</option>
+        <option value="stub">Offline sample (no key, no download)</option>
       </select>
       <div class="hint" id="source-hint">Checking for Ollama…</div>
 
@@ -317,6 +318,7 @@
               <option value="ollama">Ollama on this PC</option>
               <option value="groq">Groq API key</option>
               <option value="gemini">Gemini API key</option>
+              <option value="stub">Offline sample (no key)</option>
             </select>
           </div>
           <div>
@@ -380,15 +382,17 @@
     $('dashboard').classList.add('hidden');
     $('source-hint').textContent = detect?.ollama
       ? 'Ollama found on this PC. It is free and private, so it is the default.'
-      : 'Ollama not found. Paste a free-tier key from Groq or Gemini, or install Ollama and reload.';
-    if (!detect?.ollama) $('source').value = 'groq';
+      : 'Ollama not found. Pick the offline sample to try the whole team now, or paste a free key from Groq or Gemini.';
+    if (!detect?.ollama) $('source').value = 'stub';
     syncKeyBox();
   }
 
+  // Only the two API sources need a key. Ollama is local and the stub is offline.
+  const NEEDS_KEY = { groq: true, gemini: true };
+
   function syncKeyBox() {
     const src = $('source').value;
-    const needsKey = src !== 'ollama';
-    $('key-box').classList.toggle('hidden', !needsKey);
+    $('key-box').classList.toggle('hidden', !NEEDS_KEY[src]);
     $('key-label').textContent = src === 'groq' ? 'Groq API key' : 'Gemini API key';
     $('key-hint').textContent =
       src === 'groq'
@@ -414,7 +418,7 @@
     $('s-source').value = s.settings.source || 'ollama';
     $('s-niche').value = s.settings.niche || '';
     $('s-payout').value = s.settings.payout || '';
-    $('s-key-box').classList.toggle('hidden', $('s-source').value === 'ollama');
+    $('s-key-box').classList.toggle('hidden', !NEEDS_KEY[$('s-source').value]);
     renderTeam(s.team);
 
     const today = s.today;
@@ -593,6 +597,37 @@
           : '')
       );
     }
+    if (agent.id === 'sales') {
+      return (
+        '<dl class="kv" style="margin-top:12px">' +
+        '<dt>Channel</dt><dd>' + esc(out.channel || '—') + '</dd>' +
+        '<dt>Who</dt><dd>' + esc(out.targetBuyer || '—') + '</dd>' +
+        '<dt>Subject</dt><dd>' + esc(out.subject || '—') + '</dd>' +
+        '</dl>' +
+        (out.message
+          ? '<div class="taskbox"><b>First message</b>' + esc(out.message) + '</div>'
+          : '') +
+        (Array.isArray(out.followUps) && out.followUps.length
+          ? '<div class="taskbox"><b>Follow-ups</b><ul class="outline">' +
+            out.followUps.map((f) => '<li>Day ' + esc(f.day) + ': ' + esc(f.message) + '</li>').join('') +
+            '</ul></div>'
+          : '') +
+        '<p class="hint" style="margin-top:10px">Written to <code>outreach.md</code> in the run folder. UniBot never sends these — you copy, edit and send them yourself.</p>'
+      );
+    }
+    if (agent.id === 'finance') {
+      return (
+        '<dl class="kv" style="margin-top:12px">' +
+        '<dt>Recommended price</dt><dd>' + money(out.priceUsd) + '</dd>' +
+        '<dt>You keep</dt><dd>' + money(out.marginUsd) + ' per sale (' + esc(out.marginPct) + '%)</dd>' +
+        '<dt>Break-even</dt><dd>' + (out.breakEvenUnits == null ? '—' : esc(out.breakEvenUnits) + ' sale(s)') + '</dd>' +
+        '<dt>Forecast</dt><dd>' + esc(out.forecastUnits) + ' copies over ' + esc(out.horizonMonths) + ' months (' + money(out.forecastNetUsd) + ' net)</dd>' +
+        '</dl>' +
+        '<p class="hint" style="margin-top:10px">Fee, margin and break-even math is real for the stated assumptions. ' +
+        esc(out.salesSource || 'No seller account connected, so demand is a forecast.') + '</p>' +
+        '<p class="hint">Written to <code>pricing.csv</code>, <code>forecast.csv</code> and <code>finance.md</code>.</p>'
+      );
+    }
     if (agent.id === 'operations') {
       return (
         '<dl class="kv" style="margin-top:12px">' +
@@ -656,7 +691,7 @@
 
   $('source').addEventListener('change', syncKeyBox);
   $('s-source').addEventListener('change', () => {
-    $('s-key-box').classList.toggle('hidden', $('s-source').value === 'ollama');
+    $('s-key-box').classList.toggle('hidden', !NEEDS_KEY[$('s-source').value]);
   });
 
   $('onboard-form').addEventListener('submit', async (e) => {

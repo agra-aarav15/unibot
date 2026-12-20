@@ -164,6 +164,47 @@ test('routine: a zip idea produces a real archive with readme and checklist', as
   }
 });
 
+test('routine: the same run also writes sales and finance files into the outbox', async () => {
+  const config = tmpConfig();
+  const store = openStore(':memory:');
+  try {
+    const result = await runRoutine({
+      store,
+      config,
+      provider: createStubProvider({ niche: 'etsy digital sellers' }),
+      runDate: '2026-12-20',
+      niche: 'etsy digital sellers',
+      storefrontLink: 'https://aarav.gumroad.com/l/etsy-audit',
+      log: quiet
+    });
+
+    const dir = path.join(config.outboxDir, '2026-12-20');
+    for (const name of ['outreach.md', 'outreach.csv', 'pricing.csv', 'forecast.csv', 'finance.md']) {
+      assert.ok(fs.existsSync(path.join(dir, name)), `${name} written`);
+    }
+
+    const outreach = fs.readFileSync(path.join(dir, 'outreach.md'), 'utf8');
+    assert.match(outreach, /first outreach/);
+    assert.match(outreach, /aarav\.gumroad\.com/);
+
+    const pricing = fs.readFileSync(path.join(dir, 'pricing.csv'), 'utf8');
+    assert.match(pricing, /price_usd/);
+
+    assert.ok(result.finance.marginUsd > 0);
+    assert.ok(result.outreach.followUps.length >= 3);
+    assert.ok(result.files.includes('finance.md'));
+
+    // The manifest names every file so the dashboard link and a human both work.
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'listing.json'), 'utf8'));
+    assert.ok(manifest.outreach.subject);
+    assert.ok(manifest.finance.priceUsd > 0);
+    assert.ok(manifest.files.includes('pricing.csv'));
+  } finally {
+    store.close();
+    config.cleanup();
+  }
+});
+
 test('routine: payout note from settings reaches the listing file', async () => {
   const config = tmpConfig();
   const store = openStore(':memory:');

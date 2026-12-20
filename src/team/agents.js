@@ -4,11 +4,14 @@
  * The six-agent team.
  *
  * An idea becomes a small org chart. Every agent owns one job, one dashboard
- * and one output. `engine` says what UniBot can honestly do about that job
- * today:
+ * and one output. `engine` says what UniBot can honestly do about that job:
  *
  *   'wired'      -> the agent runs on the real engine; outputs are saved.
  *   'not-wired'  -> the agent has a task and a dashboard, but nothing runs it yet.
+ *
+ * All six are wired. Sales and finance still do not send or read anything from
+ * a seller account: sales drafts text a person sends by hand, and finance
+ * computes real numbers on assumptions the user can edit.
  *
  * Nothing outside this file should hardcode the roster.
  */
@@ -45,9 +48,9 @@ const AGENTS = [
     id: 'sales',
     name: 'Sales',
     role: 'Turn the listing into the first conversations',
-    engine: 'not-wired',
+    engine: 'wired',
     engineNote:
-      'Not wired in v0.1. No outreach channel is connected, so this agent has a task and a dashboard but does not run.',
+      'Drafts the first outreach message plus a three-touch follow-up and writes outreach.md and outreach.csv. It never sends anything: you copy, edit and send by hand.',
     icon: 'M4 19V9m5 10V5m5 14v-7m5 7V3'
   },
   {
@@ -63,9 +66,9 @@ const AGENTS = [
     id: 'finance',
     name: 'Finance',
     role: 'Price the product and track what it earns',
-    engine: 'not-wired',
+    engine: 'wired',
     engineNote:
-      'Not wired in v0.1. UniBot knows the listed price but no seller account is connected, so earnings cannot be read.',
+      'Works out fees, margin, break-even and a six-month forecast from assumptions you can see, then writes pricing.csv, forecast.csv and finance.md. With no seller account the demand numbers are a labelled forecast, not earnings.',
     icon: 'M3 17l6-6 4 4 7-8M14 7h6v6'
   }
 ];

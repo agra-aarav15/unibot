@@ -92,11 +92,41 @@ function listingPrompt({ product, idea, format, archetypeNote }) {
     .join('\n');
 }
 
+const SALES_SYSTEM = `task:sales
+You write first-touch outreach for a solo seller who sends every message by hand.
+Return strict JSON and nothing else.
+Schema:
+{
+  "channel": "email" | "dm" | "forum",
+  "targetBuyer": "who this message is for, one sentence",
+  "subject": "subject line for the first message, under 70 characters",
+  "message": "the first outreach message, 60-120 words, plain text",
+  "followUps": [ { "day": number, "message": "one short follow-up, under 60 words" } ],
+  "personalize": ["2-3 things the sender should fill in before sending"]
+}
+Rules: 3 follow-ups at increasing gaps, no hype, no income claims, no fake familiarity,
+no emojis. It must be honest that the product is new. One clear ask per message.`;
+
+function salesPrompt({ product, idea, listing, link }) {
+  return [
+    `Product: ${product.title}`,
+    `One-line pitch: ${product.subtitle || idea.angle}`,
+    `Buyer: ${idea.buyer}`,
+    `Problem it solves: ${idea.painPoint}`,
+    `Price: $${String(listing.priceUsd)}`,
+    `Where it is listed: ${listing.gumroad?.name ? 'Gumroad' : 'a storefront'}`,
+    link ? `Link to use: ${link}` : 'Link: the seller will paste their own storefront link.',
+    'Write the outreach JSON now.'
+  ].join('\n');
+}
+
 module.exports = {
   RESEARCH_SYSTEM,
   PRODUCE_SYSTEM,
   LISTING_SYSTEM,
+  SALES_SYSTEM,
   researchPrompt,
   producePrompt,
-  listingPrompt
+  listingPrompt,
+  salesPrompt
 };

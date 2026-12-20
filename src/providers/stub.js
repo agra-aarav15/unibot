@@ -52,6 +52,7 @@ function detectTask(system, prompt) {
   if (haystack.includes('task:research')) return 'research';
   if (haystack.includes('task:produce')) return 'produce';
   if (haystack.includes('task:listing')) return 'listing';
+  if (haystack.includes('task:sales')) return 'sales';
   return 'unknown';
 }
 
@@ -223,6 +224,34 @@ function createStubProvider({ niche = '', model = 'stub-deterministic' } = {}) {
               kindOfAsset: 'templates',
               tags: ['template', 'pdf', 'productivity']
             }
+          },
+          null,
+          2
+        );
+      }
+
+      if (task === 'sales') {
+        return JSON.stringify(
+          {
+            channel: 'email',
+            targetBuyer: topic.audience,
+            subject: `A small thing that fixes ${topic.niche} every month`,
+            message:
+              `Hi — I put together ${productTitle}, a $9 guide for ${topic.audience.toLowerCase()}. ` +
+              `It covers the exact problem you already know: ${topic.painPoint.toLowerCase()}. ` +
+              'It is brand new, so there are no reviews yet — the listing page shows everything inside, ' +
+              'including the full checklist and a worked example.\n\n' +
+              'If that sounds useful, the link is below. If not, no follow-up needed and I will not chase you.',
+            followUps: [
+              { day: 3, message: 'Quick follow-up on the checklist guide I sent. Happy to answer one question before you decide.' },
+              { day: 9, message: 'The guide is still up. If the timing is wrong, tell me and I will stop here.' },
+              { day: 21, message: 'Last note from me. If it would help, reply with the one step in your monthly routine that breaks most often and I will point you at the section that covers it.' }
+            ],
+            personalize: [
+              'Replace the greeting with the person’s first name.',
+              'Mention the specific moment you saw their work or question.',
+              'Paste your real storefront link where the draft says “link below”.'
+            ]
           },
           null,
           2

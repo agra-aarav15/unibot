@@ -21,7 +21,9 @@
  *   research -> { niche, buyer, painPoint, angle, format, priceUsd, outline[] }
  *   coding   -> { artifact, outboxDir, format, title, priceUsd, sections, files[] }
  *   marketing-> { title, description, tags[], priceUsd, gumroad, itch }
+ *   sales    -> { channel, subject, message, followUps[], files[] }
  *   operations-> { queuedJobs, runsToday, pending, lastRunAt, scheduleHour }
+ *   finance  -> { priceUsd, marginUsd, marginPct, breakEvenUnits, forecastUnits, files[] }
  */
 
 const { AGENT_IDS, getAgent, mergeAgents } = require('./agents');
@@ -33,6 +35,8 @@ const { runRoutine } = require('../routines/run');
 
 const TEAM_KEY = 'team';
 const MAX_IDEA = 400;
+// Kept for old callers and older saved rows: every agent is wired now, so this
+// text only appears if a roster from a previous version is read back.
 const NOT_WIRED_MESSAGE = 'Not wired yet — this agent has a task and a dashboard, but nothing runs it in v0.1.';
 
 function cleanIdea(value) {
@@ -43,22 +47,17 @@ function cleanIdea(value) {
 }
 
 /**
- * A fresh, unsaved roster with every agent at its honest starting point:
- * the ones the engine cannot run already say so before any idea is typed.
+ * A fresh, unsaved roster. Every agent is wired now, so they all start idle and
+ * wait for an idea.
  */
 function emptyTeam() {
-  const at = new Date().toISOString();
   return {
     idea: '',
     startedAt: null,
     finishedAt: null,
     runId: null,
     runDate: null,
-    agents: mergeAgents([]).map((agent) =>
-      getAgent(agent.id).engine === 'not-wired'
-        ? { ...agent, status: 'not-wired', output: { note: NOT_WIRED_MESSAGE }, updatedAt: at }
-        : agent
-    )
+    agents: mergeAgents([])
   };
 }
 
@@ -97,27 +96,14 @@ function patchAgent(store, id, patch) {
  * Start a team for an idea.
  *
  * The roster is written before any work begins, so a crash mid-run still
- * leaves every agent's task on the dashboard. Agents that are not wired are
- * parked at `not-wired` immediately, with the reason attached.
+ * leaves every agent's task on the dashboard.
  */
 function startTeam(store, { idea }) {
   const cleaned = cleanIdea(idea);
   if (!cleaned) throw new Error('type an idea first');
 
   const startedAt = new Date().toISOString();
-  const agents = mergeAgents([]).map((agent) => {
-    const meta = getAgent(agent.id);
-    if (meta.engine === 'not-wired') {
-      return {
-        ...agent,
-        status: 'not-wired',
-        error: null,
-        output: { note: NOT_WIRED_MESSAGE },
-        updatedAt: startedAt
-      };
-    }
-    return { ...agent, status: 'queued', updatedAt: startedAt };
-  });
+  const agents = mergeAgents([]).map((agent) => ({ ...agent, status: 'queued', error: null, updatedAt: startedAt }));
 
   const team = {
     idea: cleaned,
@@ -168,6 +154,7 @@ async function runTeam({ store, config, provider, idea, runDate = localDateKey()
       provider,
       runDate,
       niche: team.idea,
+      storefrontLink: store.getSetting('storefrontLink', '') || '',
       log,
       onStage: (stage, data = {}) => {
         if (stage === 'research') {
@@ -214,6 +201,39 @@ async function runTeam({ store, config, provider, idea, runDate = localDateKey()
             }
           });
         }
+        if (stage === 'sales') at('sales', { status: 'running', error: null });
+        if (stage === 'sales:done' && data.outreach) {
+          at('sales', {
+            status: 'done',
+            output: {
+              channel: data.outreach.channel,
+              targetBuyer: data.outreach.targetBuyer,
+              subject: data.outreach.subject,
+              message: data.outreach.message,
+              followUps: data.outreach.followUps,
+              personalize: data.outreach.personalize,
+              files: ['outreach.md', 'outreach.csv']
+            }
+          });
+        }
+        if (stage === 'finance') at('finance', { status: 'running', error: null });
+        if (stage === 'finance:done' && data.finance) {
+          at('finance', {
+            status: 'done',
+            output: {
+              priceUsd: data.finance.priceUsd,
+              listedPriceUsd: data.finance.listedPriceUsd,
+              marginUsd: data.finance.marginUsd,
+              marginPct: data.finance.marginPct,
+              breakEvenUnits: data.finance.breakEvenUnits,
+              horizonMonths: data.finance.horizonMonths,
+              forecastUnits: data.finance.forecastUnits,
+              forecastNetUsd: data.finance.forecastNetUsd,
+              salesSource: data.finance.salesSource,
+              files: data.financeFiles || ['pricing.csv', 'forecast.csv', 'finance.md']
+            }
+          });
+        }
         if (stage === 'done' && data.run) {
           at('coding', {
             status: 'done',
@@ -239,22 +259,12 @@ async function runTeam({ store, config, provider, idea, runDate = localDateKey()
     };
     const byId = new Map(finished.agents.map((a) => [a.id, a]));
     // A fresh roster order, with saved rows merged in.
-    finished.agents = mergeAgents(
-      AGENT_IDS.map((id) => {
-        const agent = byId.get(id) || { id };
-        if (getAgent(id).engine === 'not-wired') {
-          return { ...agent, status: 'not-wired', output: { note: NOT_WIRED_MESSAGE } };
-        }
-        return agent;
-      })
-    );
+    finished.agents = mergeAgents(AGENT_IDS.map((id) => byId.get(id) || { id }));
     store.setSetting(TEAM_KEY, finished);
     return { team: finished, result, error: null };
   } catch (err) {
     const message = String((err && err.message) || err).slice(0, 2000);
     for (const id of AGENT_IDS) {
-      const meta = getAgent(id);
-      if (meta.engine === 'not-wired') continue;
       const row = loadTeam(store).agents.find((a) => a.id === id);
       if (row && row.status === 'running') {
         at(id, { status: 'failed', error: message });

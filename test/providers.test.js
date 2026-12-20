@@ -59,6 +59,15 @@ test('stub: answers each of the three routine prompts with parseable JSON', asyn
   assert.ok(product.title);
   assert.ok(product.sections.length >= 4);
 
+  const sales = JSON.parse(
+    await stub.complete({ system: prompts.SALES_SYSTEM, prompt: prompts.salesPrompt({ product, idea: research, listing: { priceUsd: 9 } }) })
+  );
+  assert.equal(sales.channel, 'email');
+  assert.ok(sales.message.length > 40);
+  assert.match(sales.message, /brand new|no reviews/i);
+  assert.equal(sales.followUps.length, 3);
+  assert.ok(Array.isArray(sales.personalize));
+
   const listing = JSON.parse(
     await stub.complete({ system: prompts.LISTING_SYSTEM, prompt: prompts.listingPrompt({ product, idea: research, format: 'pdf' }) })
   );

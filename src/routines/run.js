@@ -6,6 +6,8 @@ const path = require('node:path');
 const { buildPdf } = require('../artifacts/pdf');
 const { buildZip } = require('../artifacts/zip');
 const { parseJsonLoose } = require('../providers/json');
+const { normalizeOutreach, renderOutreachMarkdown, renderOutreachCsv } = require('../sales');
+const { buildFinancePackage, writeFinanceFiles } = require('../finance');
 const prompts = require('./prompts');
 const { localDateKey } = require('../core/scheduler');
 const { newRunId, nowIso } = require('../store');
@@ -270,7 +272,10 @@ async function runRoutine({
   idea: givenIdea = null,
   // Called at each stage with the data finished so far, so a caller can save
   // partial output while the later steps are still thinking.
-  onStage = () => {}
+  onStage = () => {},
+  // The seller's storefront URL, if they have one. Only ever printed into the
+  // outreach draft; UniBot never opens it.
+  storefrontLink = ''
 }) {
   const runId = newRunId();
   // createRun records the attempt up front so the dashboard can show in-flight work.
@@ -358,8 +363,37 @@ async function runRoutine({
       payoutReference: payoutNote || null,
       generatedBy: `${PRODUCT_NAME} v0.1 (${provider.name}/${provider.model})`
     };
-    fs.writeFileSync(path.join(outboxDir, 'listing.json'), JSON.stringify(listingJson, null, 2), 'utf8');
     fs.writeFileSync(path.join(outboxDir, 'listing.md'), listingMd, 'utf8');
+
+    // ---- sales: draft the first conversation, never send it.
+    onStage('sales');
+    const salesRaw = await provider.complete({
+      system: prompts.SALES_SYSTEM,
+      prompt: prompts.salesPrompt({ product, idea, listing, link: storefrontLink }),
+      temperature: 0.6,
+      maxTokens: 1_200
+    });
+    const outreach = normalizeOutreach(parseJsonLoose(salesRaw), { product, idea, listing });
+    fs.writeFileSync(path.join(outboxDir, 'outreach.md'), renderOutreachMarkdown({ outreach, product, listing, storefrontLink }), 'utf8');
+    fs.writeFileSync(path.join(outboxDir, 'outreach.csv'), renderOutreachCsv({ outreach }), 'utf8');
+    onStage('sales:done', { idea, product, listing, outreach });
+
+    // ---- finance: real arithmetic on visible assumptions, in its own files.
+    onStage('finance');
+    const finance = buildFinancePackage({
+      product,
+      listing,
+      salesSource: 'no seller account connected — visitor counts are an assumption, not a record',
+      assumptions: store.getSetting('financeAssumptions', null) || {}
+    });
+    const financeFiles = writeFinanceFiles(outboxDir, finance.files);
+    onStage('finance:done', { idea, product, listing, finance: finance.record, financeFiles });
+
+    // The manifest is written last so it names the sales and finance files.
+    listingJson.outreach = outreach;
+    listingJson.finance = finance.record;
+    listingJson.files = [artifactName, 'listing.md', 'outreach.md', 'outreach.csv', ...financeFiles];
+    fs.writeFileSync(path.join(outboxDir, 'listing.json'), JSON.stringify(listingJson, null, 2), 'utf8');
 
     const relArtifact = path.relative(config.dataDir, artifactPath).split(path.sep).join('/');
     const relOutbox = path.relative(config.dataDir, outboxDir).split(path.sep).join('/');
@@ -382,11 +416,23 @@ async function runRoutine({
       idea,
       product,
       listing,
+      outreach,
+      finance: finance.record,
       run: finished,
       artifact: relArtifact,
       outboxDir: relOutbox
     });
-    return { run: finished, idea, product, listing, artifactPath, outboxDir };
+    return {
+      run: finished,
+      idea,
+      product,
+      listing,
+      outreach,
+      finance: finance.record,
+      files: ['listing.json', 'listing.md', 'outreach.md', 'outreach.csv', ...financeFiles],
+      artifactPath,
+      outboxDir
+    };
   } catch (err) {
     store.finishRun(runId, {
       status: 'failed',
