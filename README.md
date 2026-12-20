@@ -13,18 +13,6 @@ A folder you download and double-click. It runs a small AI worker on your own Wi
 
 ## Run it
 
-### From the release zip
-1. Extract `unibot-v0.1.0-win-x64.zip` anywhere, for example `C:\Users\you\UniBot`.
-2. Double-click **`start.cmd`**. The browser opens to `http://127.0.0.1:4317`.
-3. Fill the one setup screen:
-   - **Model source** — Ollama is detected automatically if it is installed and becomes the default. Otherwise pick the offline sample to try everything now, or paste one free-tier key from [Groq](https://console.groq.com/keys) or [Google Gemini](https://aistudio.google.com/apikey).
-   - **Model** — optional; leave blank for the provider's default (or the best installed Ollama model).
-   - **Niche** — type one, or leave it blank and UniBot picks a new niche each day.
-   - **Payout destination** — an optional note for your own reference. Skippable, editable later.
-4. Close the console window to stop UniBot.
-
-Everything can be changed later from **Settings**; the chosen source and model are saved in `data/unibot.db`, and API keys only in `.env` beside the app.
-
 ### From source (Node.js 24+)
 ```powershell
 git clone https://github.com/agra-aarav15/unibot.git
@@ -33,12 +21,23 @@ npm install
 npm start
 ```
 
+Then fill the one setup screen:
+- **Model source** — Ollama is detected automatically if it is installed and becomes the default. Otherwise pick the offline sample to try everything now, or paste one free-tier key from [Groq](https://console.groq.com/keys) or [Google Gemini](https://aistudio.google.com/apikey).
+- **Model** — optional; leave blank for the provider's default (or the best installed Ollama model).
+- **Niche** — type one, or leave it blank and UniBot picks a new niche each day.
+- **Payout destination** — an optional note for your own reference. Skippable, editable later.
+
+Close the console window to stop UniBot. Everything can be changed later from **Settings**; the chosen source and model are saved in `data/unibot.db`, and API keys only in `.env` beside the app.
+
 ### Build the Windows executable
 ```powershell
 npm install
 npm run build:sea
 ```
 This produces `dist/unibot.exe` (a Node Single Executable Application — no Node install needed on the target PC), `dist/start.cmd`, and `dist/unibot-v0.1.0-win-x64.zip`.
+
+### From the release zip (build it first)
+There is no release zip to download from the repository — `unibot-v0.1.0-win-x64.zip` in `dist/` is built by `npm run build:sea` (see above). Once built, extract that zip anywhere, for example `C:\Users\you\UniBot`, and double-click **`start.cmd`**. The browser opens to `http://127.0.0.1:4317`.
 
 ---
 
