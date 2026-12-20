@@ -16,6 +16,28 @@ const MAX_BODY = 64 * 1024;
 const PROVIDER_SOURCES = ['ollama', 'groq', 'gemini', 'stub'];
 const KEYED_SOURCES = ['groq', 'gemini'];
 
+function envKeyFor(source) {
+  return source === 'groq' ? 'GROQ_API_KEY' : 'GEMINI_API_KEY';
+}
+
+function hasSavedKey(source, config) {
+  if (!KEYED_SOURCES.includes(source)) return true;
+  return source === 'groq'
+    ? Boolean(config.secrets && config.secrets.groqApiKey)
+    : Boolean(config.secrets && config.secrets.geminiApiKey);
+}
+
+function cleanProviderModel(value) {
+  return String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, 120);
+}
+
+function savedKeys(config) {
+  return {
+    groq: Boolean(config.secrets && config.secrets.groqApiKey),
+    gemini: Boolean(config.secrets && config.secrets.geminiApiKey)
+  };
+}
+
 function readFileSafe(file) {
   try {
     return fs.readFileSync(file, 'utf8');
@@ -118,7 +140,8 @@ function createServer({
         model: settings.provider?.model || '',
         niche: settings.niche || '',
         payout: settings.payout?.destination || '',
-        hour: typeof settings.schedule?.hour === 'number' ? settings.schedule.hour : config.runHour
+        hour: typeof settings.schedule?.hour === 'number' ? settings.schedule.hour : config.runHour,
+        keysSaved: savedKeys(config)
       },
       today,
       latest: store.latestSuccess(),
@@ -272,43 +295,72 @@ function createServer({
         }
 
         if (url.pathname === '/api/onboard') {
-          const source = String(body.source || '');
+          const source = String(body.source || '').trim();
           if (!PROVIDER_SOURCES.includes(source)) {
             json(res, 400, { error: 'pick a model source' });
             return;
           }
           const apiKey = String(body.apiKey || '').trim();
-          if (KEYED_SOURCES.includes(source) && !apiKey) {
-            json(res, 400, { error: 'that source needs an API key' });
-            return;
+          const model = cleanProviderModel(body.model);
+          if (KEYED_SOURCES.includes(source)) {
+            if (apiKey.length > 4096) {
+              json(res, 400, { error: 'API key is too long' });
+              return;
+            }
+            if (apiKey) {
+              config.saveEnv({ [envKeyFor(source)]: apiKey });
+            } else if (!hasSavedKey(source, config)) {
+              json(res, 400, { error: 'that source needs an API key' });
+              return;
+            }
           }
-          if (apiKey && KEYED_SOURCES.includes(source)) {
-            const envKey = source === 'groq' ? 'GROQ_API_KEY' : 'GEMINI_API_KEY';
-            config.saveEnv({ [envKey]: apiKey });
-          }
-          store.setSetting('provider', { source, model: body.model || '' });
+          const existingSchedule = store.getSetting('schedule', null);
+          const hour = Number(body.hour);
+          store.setSetting('provider', { source, model });
           store.setSetting('niche', String(body.niche || '').trim());
           store.setSetting('payout', { destination: String(body.payout || '').trim() });
           store.setSetting('onboardingComplete', true);
-          store.setSetting('schedule', { hour: config.runHour });
+          store.setSetting('schedule', {
+            hour:
+              Number.isInteger(hour) && hour >= 0 && hour <= 23
+                ? hour
+                : typeof existingSchedule?.hour === 'number'
+                  ? existingSchedule.hour
+                  : config.runHour
+          });
           onSettingsSaved?.();
-          json(res, 200, { ok: true });
+          json(res, 200, { ok: true, provider: { source, model }, keysSaved: savedKeys(config) });
           return;
         }
 
         if (url.pathname === '/api/settings') {
-          const source = String(body.source || '');
+          const source = String(body.source || '').trim();
           if (source && !PROVIDER_SOURCES.includes(source)) {
             json(res, 400, { error: 'unknown source' });
             return;
           }
-          const apiKey = String(body.apiKey || '').trim();
-          if (apiKey && KEYED_SOURCES.includes(source)) {
-            const envKey = source === 'groq' ? 'GROQ_API_KEY' : 'GEMINI_API_KEY';
-            config.saveEnv({ [envKey]: apiKey });
-          }
           const current = store.getSetting('provider', { source: 'ollama', model: '' });
-          store.setSetting('provider', { source: source || current.source, model: current.model || '' });
+          const nextSource = source || current.source || 'ollama';
+          const apiKey = String(body.apiKey || '').trim();
+          if (KEYED_SOURCES.includes(nextSource)) {
+            if (apiKey.length > 4096) {
+              json(res, 400, { error: 'API key is too long' });
+              return;
+            }
+            if (apiKey) {
+              config.saveEnv({ [envKeyFor(nextSource)]: apiKey });
+            } else if (!hasSavedKey(nextSource, config)) {
+              json(res, 400, { error: 'that source needs an API key' });
+              return;
+            }
+          }
+          const modelProvided = Object.prototype.hasOwnProperty.call(body, 'model');
+          const model = modelProvided
+            ? cleanProviderModel(body.model)
+            : nextSource === current.source
+              ? cleanProviderModel(current.model)
+              : '';
+          store.setSetting('provider', { source: nextSource, model });
           store.setSetting('niche', String(body.niche || '').trim());
           store.setSetting('payout', { destination: String(body.payout || '').trim() });
           const hour = Number(body.hour);
@@ -316,7 +368,7 @@ function createServer({
             store.setSetting('schedule', { hour });
           }
           onSettingsSaved?.();
-          json(res, 200, { ok: true });
+          json(res, 200, { ok: true, provider: { source: nextSource, model }, keysSaved: savedKeys(config) });
           return;
         }
 

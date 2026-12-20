@@ -3,23 +3,153 @@
 /**
  * Sales outreach for a product UniBot just built.
  *
- * UniBot has no sending channel and no contact list: it will never email or DM
- * anyone for the user. What it can do is write the first message and a short
- * follow-up cadence, plus a sheet to track who was actually contacted — the
- * part a person would otherwise start from a blank page.
+ * UniBot has no sending channel: it will never email or DM anyone for the
+ * user. What it does is read the seller's own lead list from data/leads.csv,
+ * draft one ready-to-send first message per lead (using only the facts in the
+ * lead row), and write the drafts plus a follow-up tracker into the outbox.
  *
- * Everything here is text. `renderOutreachMarkdown` is what the user copies
- * from, and every draft carries a reminder to fill in the personal lines.
+ * `renderOutreachMarkdown` is what the user copies from, and every draft
+ * carries a reminder to fill in the personal lines. A missing leads file is
+ * created as a header-only template so the next run is useful.
  */
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { parseCsv, csvLine } = require('../data/csv');
 
 const DEFAULT_FOLLOWUP_DAYS = [3, 9, 21];
 const MAX_MESSAGE = 4_000;
+const MAX_LEADS = 100;
+
+const LEAD_COLUMNS = ['id', 'name', 'email', 'handle', 'company', 'source', 'notes', 'status'];
+const SKIP_LEAD_STATUSES = new Set([
+  'do_not_contact',
+  'do-not-contact',
+  'dnc',
+  'unsubscribed',
+  'bounced',
+  'opted_out',
+  'opt_out'
+]);
+const OUTREACH_COLUMNS = [
+  'lead_id',
+  'name',
+  'contact',
+  'company',
+  'channel',
+  'subject',
+  'first_touch_on',
+  'day_3',
+  'day_9',
+  'day_21',
+  'status',
+  'reply',
+  'notes'
+];
 
 function clean(value, max) {
   return String(value == null ? '' : value)
     .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
     .trim()
     .slice(0, max);
+}
+
+function renderLeadsTemplate() {
+  return LEAD_COLUMNS.join(',') + '\n';
+}
+
+/**
+ * Read data/leads.csv (creating a header-only template on first use).
+ * Returns normalized leads plus any skipped rows so the run can report why.
+ */
+function loadLeads({ dataDir, file = null } = {}) {
+  const leadsPath = file || path.join(dataDir, 'leads.csv');
+  let created = false;
+  if (!fs.existsSync(leadsPath)) {
+    fs.mkdirSync(path.dirname(leadsPath), { recursive: true });
+    fs.writeFileSync(leadsPath, renderLeadsTemplate(), 'utf8');
+    created = true;
+  }
+  const text = fs.readFileSync(leadsPath, 'utf8');
+  const parsed = parseCsv(text);
+  const { leads, skipped } = normalizeLeads(parsed.rows);
+  return { file: path.basename(leadsPath), path: leadsPath, created, leads, skipped };
+}
+
+function pick(row, keys) {
+  for (const key of keys) {
+    if (row[key] != null && String(row[key]).trim() !== '') return String(row[key]).trim();
+  }
+  return '';
+}
+
+function slugId(text, fallback) {
+  const s = String(text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return s || fallback;
+}
+
+function normalizeLeads(rows) {
+  const leads = [];
+  const skipped = [];
+  const seenContacts = new Set();
+  const seenIds = new Set();
+
+  (Array.isArray(rows) ? rows : []).forEach((raw, i) => {
+    const rowNumber = i + 2;
+    const name = clean(pick(raw, ['name', 'full_name', 'contact_name']), 120);
+    const email = clean(pick(raw, ['email', 'e-mail', 'email_address']), 200).toLowerCase();
+    const handle = clean(pick(raw, ['handle', 'username', 'social']), 120);
+    const company = clean(pick(raw, ['company', 'organization', 'org']), 160);
+    const source = clean(pick(raw, ['source', 'where', 'channel']), 120);
+    const notes = clean(pick(raw, ['notes', 'note', 'context']), 400);
+    const status = (clean(pick(raw, ['status']), 40) || 'new').toLowerCase().replace(/[\s-]+/g, '_');
+
+    if (!name && !email && !handle) {
+      skipped.push({ row: rowNumber, reason: 'no name, email or handle' });
+      return;
+    }
+    if (SKIP_LEAD_STATUSES.has(status)) {
+      skipped.push({ row: rowNumber, reason: `status is ${status}` });
+      return;
+    }
+
+    const contactKey = email ? `email:${email}` : handle ? `handle:${handle.toLowerCase()}` : '';
+    if (contactKey && seenContacts.has(contactKey)) {
+      skipped.push({ row: rowNumber, reason: 'duplicate contact' });
+      return;
+    }
+
+    let id = clean(pick(raw, ['id', 'lead_id', 'ref']), 80);
+    if (!id) id = slugId(email || handle || name, `lead-${rowNumber}`);
+    let uniqueId = id;
+    let suffix = 2;
+    while (seenIds.has(uniqueId.toLowerCase())) uniqueId = `${id}-${suffix++}`;
+    if (leads.length >= MAX_LEADS) {
+      skipped.push({ row: rowNumber, reason: `over the ${MAX_LEADS}-lead limit` });
+      return;
+    }
+    seenIds.add(uniqueId.toLowerCase());
+    if (contactKey) seenContacts.add(contactKey);
+
+    leads.push({
+      id: uniqueId,
+      name,
+      email,
+      handle,
+      company,
+      source,
+      notes,
+      status,
+      contact: email || handle || ''
+    });
+  });
+
+  return { leads, skipped };
 }
 
 /**
@@ -73,9 +203,72 @@ function normalizeOutreach(parsed, { product, idea, listing } = {}) {
   };
 }
 
-function renderOutreachMarkdown({ outreach, product, listing, storefrontLink }) {
+function addDays(isoDate, days) {
+  const m = String(isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return '';
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + Number(days || 0), 12));
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toISOString().slice(0, 10);
+}
+
+function stripGreeting(message) {
+  return String(message || '')
+    .replace(/^\s*(hi|hello|hey)(?:\s+[^,\n—–-]{0,40})?\s*(?:[—–-]|,)\s*/i, '')
+    .trim();
+}
+
+/** Fill one lead row into the base draft using only facts the seller supplied. */
+function personalizeDraft(outreach, lead) {
+  const firstName = lead.name ? lead.name.split(/\s+/)[0] : '';
+  const greeting = firstName ? `Hi ${firstName},` : 'Hi,';
+  const body = stripGreeting(outreach.message) || outreach.message;
+  const context = [];
+  if (lead.company) {
+    context.push(`I came across ${lead.company}${lead.source ? ` via ${lead.source}` : ''}.`);
+  } else if (lead.source) {
+    context.push(`I found you via ${lead.source}.`);
+  }
+  if (lead.notes) context.push(/[.!?]$/.test(lead.notes) ? lead.notes : `${lead.notes}.`);
+
+  const message = [greeting, '', ...(context.length ? [context.join(' '), ''] : []), body]
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, MAX_MESSAGE);
+
+  return { ...lead, channel: outreach.channel, subject: outreach.subject, message };
+}
+
+function buildLeadDrafts({ outreach, leads = [], runDate = '' }) {
+  return (leads || []).map((lead) => {
+    const draft = personalizeDraft(outreach, lead);
+    return {
+      leadId: draft.id,
+      name: draft.name,
+      email: draft.email,
+      handle: draft.handle,
+      contact: draft.contact,
+      company: draft.company,
+      source: draft.source,
+      notes: draft.notes,
+      status: draft.status,
+      channel: draft.channel,
+      subject: draft.subject,
+      message: draft.message,
+      firstTouchOn: runDate || '',
+      followUps: (outreach.followUps || []).map((f) => ({
+        day: f.day,
+        on: runDate ? addDays(runDate, f.day) : '',
+        message: f.message
+      }))
+    };
+  });
+}
+
+function renderOutreachMarkdown({ outreach, product, listing, storefrontLink, leads = [], drafts = null, runDate = '', sourceFile = 'leads.csv' }) {
   const link = String(storefrontLink || '').trim();
   const linkLine = link || '(paste your listing link here before sending)';
+  const leadDrafts = drafts || (leads.length ? buildLeadDrafts({ outreach, leads, runDate }) : []);
   const lines = [
     `# ${product.title} — first outreach`,
     '',
@@ -99,8 +292,46 @@ function renderOutreachMarkdown({ outreach, product, listing, storefrontLink }) 
     ''
   ];
   for (const f of outreach.followUps) {
-    lines.push(`**Day ${f.day}**`, '', f.message, '');
+    const when = runDate ? ` (${addDays(runDate, f.day)})` : '';
+    lines.push(`**Day ${f.day}${when}**`, '', f.message, '');
   }
+
+  if (leadDrafts.length) {
+    lines.push(`## Leads from data/${sourceFile} (${leadDrafts.length})`, '');
+    lines.push(
+      'One draft per lead below. Contacts and context come straight from your file; nothing was invented.',
+      ''
+    );
+    leadDrafts.forEach((draft, i) => {
+      lines.push(`### ${i + 1}. ${draft.name || draft.contact || draft.leadId}`, '');
+      lines.push(`- Lead: ${draft.leadId}`);
+      lines.push(`- Contact: ${draft.contact || '(add an email or handle to data/' + sourceFile + ')'}`);
+      if (draft.company) lines.push(`- Company: ${draft.company}`);
+      if (draft.source) lines.push(`- Source: ${draft.source}`);
+      if (draft.status) lines.push(`- Status: ${draft.status}`);
+      lines.push(`- Price: $${Number(listing.priceUsd).toFixed(2)} USD`);
+      lines.push(`- Link: ${linkLine}`);
+      if (draft.firstTouchOn) lines.push(`- First touch: ${draft.firstTouchOn}`);
+      if (draft.followUps.length) {
+        lines.push(
+          `- Follow-ups: ${draft.followUps
+            .map((f) => `Day ${f.day}${f.on ? ` (${f.on})` : ''}`)
+            .join(' · ')}`
+        );
+      }
+      lines.push('', `**Subject:** ${draft.subject}`, '', draft.message, '');
+      for (const f of draft.followUps) {
+        lines.push(`**Follow-up — day ${f.day}${f.on ? ` (${f.on})` : ''}:** ${f.message}`, '');
+      }
+    });
+  } else {
+    lines.push('## Leads', '');
+    lines.push(
+      `No leads in data/${sourceFile} yet. Add rows with columns ${LEAD_COLUMNS.join(', ')} and run again to get one draft per lead.`,
+      ''
+    );
+  }
+
   lines.push(
     '## Rules this draft follows',
     '',
@@ -113,15 +344,54 @@ function renderOutreachMarkdown({ outreach, product, listing, storefrontLink }) 
   return lines.join('\n');
 }
 
-function renderOutreachCsv({ outreach }) {
-  const rows = [['who', 'channel', 'first_sent_on', 'day_3', 'day_9', 'day_21', 'reply', 'notes'].join(',')];
-  rows.push(['', outreach.channel, '', 'todo', 'todo', 'todo', '', '']);
+function renderOutreachCsv({ outreach, drafts = null, leads = [], runDate = '' } = {}) {
+  const leadDrafts = drafts || (leads && leads.length ? buildLeadDrafts({ outreach, leads, runDate }) : []);
+  if (!leadDrafts.length) {
+    // Legacy template row used when a seller has not supplied any leads yet.
+    const rows = [['who', 'channel', 'first_sent_on', 'day_3', 'day_9', 'day_21', 'reply', 'notes'].join(',')];
+    rows.push(['', outreach.channel, '', 'todo', 'todo', 'todo', '', '']);
+    return rows.join('\n') + '\n';
+  }
+  const rows = [csvLine(OUTREACH_COLUMNS)];
+  for (const draft of leadDrafts) {
+    const followByDay = new Map((draft.followUps || []).map((f) => [f.day, f.on || '']));
+    const followByIndex = draft.followUps || [];
+    const dayDate = (day, idx) => followByDay.get(day) || (followByIndex[idx] && followByIndex[idx].on) || '';
+    const noteBits = [];
+    if (draft.source) noteBits.push(`source: ${draft.source}`);
+    if (draft.notes) noteBits.push(draft.notes);
+    if (draft.status && draft.status !== 'new') noteBits.push(`lead status: ${draft.status}`);
+    rows.push(
+      csvLine([
+        draft.leadId,
+        draft.name,
+        draft.contact,
+        draft.company,
+        draft.channel,
+        draft.subject,
+        draft.firstTouchOn || '',
+        dayDate(3, 0),
+        dayDate(9, 1),
+        dayDate(21, 2),
+        'todo',
+        '',
+        noteBits.join(' | ')
+      ])
+    );
+  }
   return rows.join('\n') + '\n';
 }
 
 module.exports = {
   DEFAULT_FOLLOWUP_DAYS,
+  LEAD_COLUMNS,
+  OUTREACH_COLUMNS,
   normalizeOutreach,
+  normalizeLeads,
+  loadLeads,
+  renderLeadsTemplate,
+  buildLeadDrafts,
+  addDays,
   renderOutreachMarkdown,
   renderOutreachCsv
 };

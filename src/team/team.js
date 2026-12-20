@@ -203,6 +203,7 @@ async function runTeam({ store, config, provider, idea, runDate = localDateKey()
         }
         if (stage === 'sales') at('sales', { status: 'running', error: null });
         if (stage === 'sales:done' && data.outreach) {
+          const drafts = Array.isArray(data.outreach.drafts) ? data.outreach.drafts : [];
           at('sales', {
             status: 'done',
             output: {
@@ -212,6 +213,18 @@ async function runTeam({ store, config, provider, idea, runDate = localDateKey()
               message: data.outreach.message,
               followUps: data.outreach.followUps,
               personalize: data.outreach.personalize,
+              leadCount: data.outreach.leadCount ?? drafts.length,
+              leadsFile: data.outreach.leadsFile || 'leads.csv',
+              skippedLeads: data.outreach.skippedLeads || [],
+              drafts: drafts.map((d) => ({
+                leadId: d.leadId,
+                name: d.name,
+                contact: d.contact,
+                company: d.company,
+                subject: d.subject,
+                firstTouchOn: d.firstTouchOn,
+                followUps: (d.followUps || []).map((f) => ({ day: f.day, on: f.on }))
+              })),
               files: ['outreach.md', 'outreach.csv']
             }
           });
@@ -229,8 +242,20 @@ async function runTeam({ store, config, provider, idea, runDate = localDateKey()
               horizonMonths: data.finance.horizonMonths,
               forecastUnits: data.finance.forecastUnits,
               forecastNetUsd: data.finance.forecastNetUsd,
+              invoiceCount: data.finance.invoiceCount,
+              paidCount: data.finance.paidCount,
+              pendingCount: data.finance.pendingCount,
+              unitsPaid: data.finance.unitsPaid,
+              grossPaidUsd: data.finance.grossPaidUsd,
+              feesPaidUsd: data.finance.feesPaidUsd,
+              netPaidUsd: data.finance.netPaidUsd,
+              unitsPending: data.finance.unitsPending,
+              netPendingUsd: data.finance.netPendingUsd,
+              unitsRecorded: data.finance.unitsRecorded,
+              grossRecordedUsd: data.finance.grossRecordedUsd,
+              averagePaidPriceUsd: data.finance.averagePaidPriceUsd,
               salesSource: data.finance.salesSource,
-              files: data.financeFiles || ['pricing.csv', 'forecast.csv', 'finance.md']
+              files: data.financeFiles || ['pricing.csv', 'invoices.csv', 'totals.csv', 'forecast.csv', 'finance.md']
             }
           });
         }

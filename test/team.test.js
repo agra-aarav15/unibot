@@ -142,6 +142,68 @@ test('team: a full run fills research, coding, marketing and operations', async 
   }
 });
 
+test('team: sales drafts every lead in data/leads.csv and finance totals every invoice in data/invoices.csv', async () => {
+  const config = tmpConfig();
+  const store = openStore(':memory:');
+  try {
+    fs.mkdirSync(config.dataDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(config.dataDir, 'leads.csv'),
+      'id,name,email,handle,company,source,notes,status\n' +
+        'L-1,Priya Shah,priya@example.com,,Shah Bookkeeping,LinkedIn,Asked about close checklists,new\n' +
+        'L-2,Marco Silva,marco@example.com,,Marco Studio,Instagram,,new\n',
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(config.dataDir, 'invoices.csv'),
+      'invoice_id,date,product,units,unit_price_usd,platform_fee_usd,payment_fee_usd,refund_usd,status,notes\n' +
+        'INV-100,2026-12-19,Etsy Listing Audit Pack,2,12,2.4,,0.24,paid,first customer\n' +
+        'INV-101,2026-12-20,Etsy Listing Audit Pack,1,12,1.2,,0.12,pending,awaiting payout\n',
+      'utf8'
+    );
+
+    const out = await runTeam({
+      store,
+      config,
+      provider: createStubProvider(),
+      idea: 'an etsy listing audit for printable sellers',
+      runDate: '2026-12-20',
+      log: quiet
+    });
+    assert.equal(out.error, null);
+    const by = Object.fromEntries(out.team.agents.map((a) => [a.id, a]));
+
+    assert.equal(by.sales.status, 'done');
+    assert.equal(by.sales.output.leadCount, 2);
+    assert.equal(by.sales.output.leadsFile, 'leads.csv');
+    assert.equal(by.sales.output.drafts.length, 2);
+    assert.equal(by.sales.output.drafts[0].name, 'Priya Shah');
+    assert.equal(by.sales.output.drafts[1].contact, 'marco@example.com');
+    assert.deepEqual(by.sales.output.files, ['outreach.md', 'outreach.csv']);
+
+    // Paid: 2 x $12 = $24 gross; fees $2.40 + $0.24 = $2.64; net $21.36.
+    assert.equal(by.finance.status, 'done');
+    assert.equal(by.finance.output.invoiceCount, 2);
+    assert.equal(by.finance.output.paidCount, 1);
+    assert.equal(by.finance.output.pendingCount, 1);
+    assert.equal(by.finance.output.unitsPaid, 2);
+    assert.equal(by.finance.output.grossPaidUsd, 24);
+    assert.equal(by.finance.output.feesPaidUsd, 2.64);
+    assert.equal(by.finance.output.netPaidUsd, 21.36);
+    assert.equal(by.finance.output.netPendingUsd, 10.68);
+    assert.equal(by.finance.output.averagePaidPriceUsd, 12);
+    assert.match(by.finance.output.salesSource, /1 paid invoice/i);
+    assert.deepEqual(by.finance.output.files.sort(), ['finance.md', 'forecast.csv', 'invoices.csv', 'pricing.csv', 'totals.csv']);
+
+    const dir = path.join(config.dataDir, 'outbox', '2026-12-20');
+    assert.match(fs.readFileSync(path.join(dir, 'outreach.md'), 'utf8'), /Priya Shah/);
+    assert.match(fs.readFileSync(path.join(dir, 'totals.csv'), 'utf8'), /^net_paid_usd,21\.36$/m);
+  } finally {
+    store.close();
+    config.cleanup();
+  }
+});
+
 test('team: a failing provider marks running agents failed and keeps the rest honest', async () => {
   const config = tmpConfig();
   const store = openStore(':memory:');

@@ -180,6 +180,110 @@ test('server: the offline sample source finishes setup with no key', async () =>
   }
 });
 
+test('server: onboarding saves the chosen free source and model', async () => {
+  const env = makeEnv({ onboarded: false });
+  const { server, port } = await start(env);
+  try {
+    const res = await request(port, '/api/onboard', {
+      method: 'POST',
+      body: { source: 'stub', apiKey: '', model: '  my   offline model ', niche: 'etsy', payout: '' }
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.json.provider, { source: 'stub', model: 'my offline model' });
+    assert.deepEqual(res.json.keysSaved, { groq: false, gemini: false });
+    assert.equal(env.config.savedEnv.GROQ_API_KEY, undefined);
+    assert.equal(env.config.savedEnv.GEMINI_API_KEY, undefined);
+    assert.deepEqual(env.store.getSetting('provider'), { source: 'stub', model: 'my offline model' });
+
+    const state = await request(port, '/api/state');
+    assert.equal(state.json.onboardingComplete, true);
+    assert.equal(state.json.settings.source, 'stub');
+    assert.equal(state.json.settings.model, 'my offline model');
+    assert.deepEqual(state.json.settings.keysSaved, { groq: false, gemini: false });
+  } finally {
+    server.close();
+    env.store.close();
+    env.cleanup();
+  }
+});
+
+test('server: onboarding accepts a saved key without making the user paste it again', async () => {
+  const env = makeEnv({ onboarded: false });
+  env.config.secrets.geminiApiKey = 'gm_saved';
+  let saves = 0;
+  const originalSave = env.config.saveEnv.bind(env.config);
+  env.config.saveEnv = (updates) => {
+    saves += 1;
+    originalSave(updates);
+  };
+  const { server, port } = await start(env);
+  try {
+    const res = await request(port, '/api/onboard', {
+      method: 'POST',
+      body: { source: 'gemini', apiKey: '', model: '', niche: 'notion', payout: '' }
+    });
+    assert.equal(res.status, 200);
+    assert.equal(saves, 0, 'no .env write when reusing the saved key');
+    assert.deepEqual(env.store.getSetting('provider'), { source: 'gemini', model: '' });
+
+    const state = await request(port, '/api/state');
+    assert.deepEqual(state.json.settings.keysSaved, { groq: false, gemini: true });
+  } finally {
+    server.close();
+    env.store.close();
+    env.cleanup();
+  }
+});
+
+test('server: settings saves model and source, and requires a key when switching to a keyed source', async () => {
+  const env = makeEnv();
+  const { server, port } = await start(env);
+  try {
+    const refused = await request(port, '/api/settings', {
+      method: 'POST',
+      body: { source: 'groq', apiKey: '', model: 'llama-3.3-70b-versatile', niche: 'etsy', payout: '', hour: 10 }
+    });
+    assert.equal(refused.status, 400);
+    assert.match(refused.json.error, /API key/);
+    assert.deepEqual(env.store.getSetting('provider'), { source: 'ollama', model: 'llama3.2:3b' });
+
+    const saved = await request(port, '/api/settings', {
+      method: 'POST',
+      body: { source: 'groq', apiKey: 'gsk_new', model: 'llama-3.3-70b-versatile', niche: 'etsy', payout: 'gumroad @me', hour: 10 }
+    });
+    assert.equal(saved.status, 200);
+    assert.deepEqual(saved.json.provider, { source: 'groq', model: 'llama-3.3-70b-versatile' });
+    assert.deepEqual(saved.json.keysSaved, { groq: true, gemini: false });
+    assert.equal(env.config.savedEnv.GROQ_API_KEY, 'gsk_new');
+    assert.equal(env.store.getSetting('schedule').hour, 10);
+
+    // Later saving without a key keeps the saved key and preserves the model.
+    const kept = await request(port, '/api/settings', {
+      method: 'POST',
+      body: { source: 'groq', apiKey: '', model: 'llama-3.3-70b-versatile', niche: 'etsy', payout: '', hour: 10 }
+    });
+    assert.equal(kept.status, 200);
+    assert.deepEqual(env.store.getSetting('provider'), { source: 'groq', model: 'llama-3.3-70b-versatile' });
+
+    // Switching to the offline sample clears the old provider model.
+    const switched = await request(port, '/api/settings', {
+      method: 'POST',
+      body: { source: 'stub', apiKey: '', model: '', niche: 'etsy', payout: '', hour: 10 }
+    });
+    assert.equal(switched.status, 200);
+    assert.deepEqual(env.store.getSetting('provider'), { source: 'stub', model: '' });
+
+    const state = await request(port, '/api/state');
+    assert.equal(state.json.settings.source, 'stub');
+    assert.equal(state.json.settings.model, '');
+    assert.deepEqual(state.json.settings.keysSaved, { groq: true, gemini: false });
+  } finally {
+    server.close();
+    env.store.close();
+    env.cleanup();
+  }
+});
+
 test('server: cross-origin writes are rejected', async () => {
   const env = makeEnv();
   const { server, port } = await start(env);

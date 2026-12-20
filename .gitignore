@@ -2,8 +2,8 @@
 node_modules/
 
 # Runtime local state (lives beside executable)
-data/
-.env
+/data/
+/.env
 *.db
 *.db-wal
 *.db-shm

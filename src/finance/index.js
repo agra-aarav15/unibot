@@ -14,6 +14,20 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { parseCsv, csvLine } = require('../data/csv');
+
+const INVOICE_COLUMNS = [
+  'invoice_id',
+  'date',
+  'product',
+  'units',
+  'unit_price_usd',
+  'platform_fee_usd',
+  'payment_fee_usd',
+  'refund_usd',
+  'status',
+  'notes'
+];
 
 const DEFAULT_ASSUMPTIONS = {
   // What the marketplace keeps, split into the two pieces that actually apply.
@@ -224,14 +238,44 @@ function renderForecastCsv({ months }) {
   return rows.join('\n') + '\n';
 }
 
-function renderFinanceMarkdown({ product, listing, recommended, ladder, months, assumptions, source, ladderBest }) {
+function renderFinanceMarkdown({ product, listing, recommended, ladder, months, assumptions, source, ladderBest, totals = null }) {
   const a = normalizeAssumptions(assumptions);
+  const t = totals || emptyTotals();
   const best = recommended || unitEconomics(listing.priceUsd, a);
   const totalUnits = months[months.length - 1]?.cumulativeUnits ?? 0;
   const totalNet = months[months.length - 1]?.cumulativeNetUsd ?? 0;
   const currentNet3 = round2(
     forecastMonths(best.priceUsd, assumptions, { months: BASELINE_MONTHS }).reduce((sum, m) => sum + m.netUsd, 0)
   );
+  const ledgerLines = [];
+  if (t.invoiceCount > 0) {
+    ledgerLines.push(
+      `- Paid: **${t.paidCount}** invoice(s), **${t.unitsPaid}** unit(s), **${money(t.grossPaidUsd)}** gross, **${money(
+        t.feesPaidUsd
+      )}** fees, **${money(t.netPaidUsd)}** net.`
+    );
+    if (t.pendingCount > 0) {
+      ledgerLines.push(
+        `- Pending: **${t.pendingCount}** invoice(s), **${t.unitsPending}** unit(s), **${money(t.grossPendingUsd)}** gross (**${money(
+          t.netPendingUsd
+        )}** net, not yet paid).`
+      );
+    }
+    if (t.refundedCount > 0) {
+      ledgerLines.push(
+        `- Refunded: **${t.refundedCount}** invoice(s), **${t.unitsRefunded}** unit(s), **${money(t.grossRefundedUsd)}** gross.`
+      );
+    }
+    if (t.voidCount > 0) ledgerLines.push(`- Void and excluded: ${t.voidCount} invoice(s).`);
+    ledgerLines.push(
+      `- Average price actually recorded: ${t.averagePaidPriceUsd == null ? '—' : money(t.averagePaidPriceUsd)} per unit.`
+    );
+    ledgerLines.push('- Source: `data/invoices.csv`. Edit that ledger and run again to refresh these totals.');
+  } else {
+    ledgerLines.push(
+      '- No invoices recorded in `data/invoices.csv` yet. Add one row per sale (`invoice_id,date,product,units,unit_price_usd,status`) and run again; these totals will become real recorded money.'
+    );
+  }
   return [
     `# ${product.title} — pricing and forecast`,
     '',
@@ -253,10 +297,18 @@ function renderFinanceMarkdown({ product, listing, recommended, ladder, months, 
         : `- Break-even after **${best.breakEvenUnits}** sale(s) covers your one-time cost of ${money(a.oneTimeCostUsd)}.`,
     `- Forecast for ${months.length} months: **${totalUnits}** copies, **${money(totalNet)}** net.`,
     '',
+    '## Recorded invoices',
+    '',
+    'Totals across every row in `data/invoices.csv` (the seller ledger), split by status:',
+    '',
+    ...ledgerLines,
+    '',
     '## What is real and what is assumed',
     '',
     '- **Real arithmetic:** every fee, margin and break-even number in this file is exact for the assumptions below.',
-    '- **Not real:** there is no seller account connected, so copies sold and visitors are a forecast, not a record.',
+    t.invoiceCount > 0
+      ? `- **Recorded:** ${t.invoiceCount} invoice(s) from data/invoices.csv are real ledger entries; the visitor counts and forecast after them are a model, not a record.`
+      : '- **Not real:** there is no seller account connected, so copies sold and visitors are a forecast, not a record.',
     `  Source for sales history: ${source}.`,
     '- Change any number in `pricing.csv` and the margin column still holds; only the forecast curve depends on the visitor assumptions.',
     '',
@@ -308,6 +360,277 @@ function csv(value) {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
+// ---------------------------------------------------------------- invoices
+
+function renderInvoicesTemplate() {
+  return INVOICE_COLUMNS.join(',') + '\n';
+}
+
+function pickField(row, keys) {
+  for (const key of keys) {
+    if (row[key] != null && String(row[key]).trim() !== '') return String(row[key]).trim();
+  }
+  return '';
+}
+
+function parseOptionalMoney(raw) {
+  if (raw === '') return { ok: true, value: undefined };
+  const n = Number(String(raw).replace(/[$,\s]/g, ''));
+  if (!Number.isFinite(n) || n < 0) return { ok: false, value: undefined };
+  return { ok: true, value: round2(n) };
+}
+
+function normalizeInvoiceStatus(raw) {
+  const s = String(raw || 'paid').trim().toLowerCase();
+  if (!s || ['paid', 'complete', 'completed', 'succeeded', 'settled'].includes(s)) return 'paid';
+  if (['pending', 'unpaid', 'open', 'invoiced'].includes(s)) return 'pending';
+  if (['refunded', 'refund', 'chargeback'].includes(s)) return 'refunded';
+  if (['void', 'cancelled', 'canceled'].includes(s)) return 'void';
+  return null;
+}
+
+/**
+ * Read data/invoices.csv (creating a header-only template on first use).
+ * Returns normalized invoice rows plus skipped rows with reasons.
+ */
+function loadInvoices({ dataDir, file = null } = {}) {
+  const invoicesPath = file || path.join(dataDir, 'invoices.csv');
+  let created = false;
+  if (!fs.existsSync(invoicesPath)) {
+    fs.mkdirSync(path.dirname(invoicesPath), { recursive: true });
+    fs.writeFileSync(invoicesPath, renderInvoicesTemplate(), 'utf8');
+    created = true;
+  }
+  const text = fs.readFileSync(invoicesPath, 'utf8');
+  const parsed = parseCsv(text);
+  const { invoices, skipped } = normalizeInvoices(parsed.rows);
+  return { file: path.basename(invoicesPath), path: invoicesPath, created, invoices, skipped };
+}
+
+function normalizeInvoices(rows) {
+  const invoices = [];
+  const skipped = [];
+  const seenIds = new Set();
+
+  (Array.isArray(rows) ? rows : []).forEach((raw, i) => {
+    const rowNumber = i + 2;
+    const idRaw = pickField(raw, ['invoice_id', 'invoice', 'id', 'ref']);
+    const date = pickField(raw, ['date', 'sold_on', 'invoice_date']).slice(0, 40);
+    const product = pickField(raw, ['product', 'item', 'title']).slice(0, 220);
+    const notes = pickField(raw, ['notes', 'note']).replace(/\r\n?/g, '\n').slice(0, 400);
+
+    const unitsRaw = pickField(raw, ['units', 'qty', 'quantity']);
+    const units = unitsRaw === '' ? 1 : Number(unitsRaw);
+    if (!Number.isFinite(units) || units <= 0 || Math.round(units) !== units) {
+      skipped.push({ row: rowNumber, reason: 'units must be a positive whole number' });
+      return;
+    }
+
+    const priceRaw = pickField(raw, ['unit_price_usd', 'price_usd', 'unit_price', 'price']);
+    const price = Number(String(priceRaw).replace(/[$,\s]/g, ''));
+    if (priceRaw === '' || !Number.isFinite(price) || price < 0) {
+      skipped.push({ row: rowNumber, reason: 'unit_price_usd must be a non-negative number' });
+      return;
+    }
+
+    const status = normalizeInvoiceStatus(pickField(raw, ['status']));
+    if (!status) {
+      skipped.push({ row: rowNumber, reason: 'unknown status' });
+      return;
+    }
+
+    const platform = parseOptionalMoney(pickField(raw, ['platform_fee_usd', 'platform_fee']));
+    const payment = parseOptionalMoney(pickField(raw, ['payment_fee_usd', 'payment_fee']));
+    const refund = parseOptionalMoney(pickField(raw, ['refund_usd', 'refund']));
+    if (!platform.ok || !payment.ok || !refund.ok) {
+      skipped.push({ row: rowNumber, reason: 'fees must be blank or non-negative numbers' });
+      return;
+    }
+
+    let id = idRaw.slice(0, 80) || `inv-${rowNumber}`;
+    let uniqueId = id;
+    let suffix = 2;
+    while (seenIds.has(uniqueId.toLowerCase())) uniqueId = `${id}-${suffix++}`;
+    seenIds.add(uniqueId.toLowerCase());
+
+    invoices.push({
+      invoiceId: uniqueId,
+      date,
+      product,
+      units,
+      unitPriceUsd: round2(price),
+      platformFeeUsd: platform.value,
+      paymentFeeUsd: payment.value,
+      refundUsd: refund.value,
+      status,
+      notes
+    });
+  });
+
+  return { invoices, skipped };
+}
+
+function computeInvoiceRows(invoices, assumptions) {
+  const a = normalizeAssumptions(assumptions);
+  return (invoices || []).map((inv, i) => {
+    const units = Number(inv.units) > 0 ? Number(inv.units) : 1;
+    const unitPrice = round2(num(inv.unitPriceUsd, 0, { min: 0, max: 100_000 }));
+    const gross = round2(units * unitPrice);
+    const platformFee =
+      inv.platformFeeUsd != null
+        ? round2(inv.platformFeeUsd)
+        : round2((unitPrice * (a.platformFeePct / 100) + a.platformFeeFixedUsd) * units);
+    const paymentFee =
+      inv.paymentFeeUsd != null
+        ? round2(inv.paymentFeeUsd)
+        : round2((unitPrice * (a.paymentFeePct / 100) + a.paymentFeeFixedUsd) * units);
+    const refund = inv.refundUsd != null ? round2(inv.refundUsd) : round2(gross * (a.refundRatePct / 100));
+    const fees = round2(platformFee + paymentFee + refund);
+    return {
+      invoiceId: inv.invoiceId || `inv-${i + 1}`,
+      date: inv.date || '',
+      product: inv.product || '',
+      units,
+      unitPriceUsd: unitPrice,
+      grossUsd: gross,
+      platformFeeUsd: platformFee,
+      paymentFeeUsd: paymentFee,
+      refundUsd: refund,
+      feeTotalUsd: fees,
+      netUsd: round2(gross - fees),
+      status: inv.status || 'paid',
+      notes: inv.notes || ''
+    };
+  });
+}
+
+function emptyTotals() {
+  return {
+    invoiceCount: 0,
+    paidCount: 0,
+    pendingCount: 0,
+    refundedCount: 0,
+    voidCount: 0,
+    unitsPaid: 0,
+    grossPaidUsd: 0,
+    feesPaidUsd: 0,
+    netPaidUsd: 0,
+    unitsPending: 0,
+    grossPendingUsd: 0,
+    feesPendingUsd: 0,
+    netPendingUsd: 0,
+    unitsRefunded: 0,
+    grossRefundedUsd: 0,
+    feesRefundedUsd: 0,
+    netRefundedUsd: 0,
+    unitsRecorded: 0,
+    grossRecordedUsd: 0,
+    netRecordedUsd: 0,
+    averagePaidPriceUsd: null
+  };
+}
+
+/** Sum invoice rows into exact totals. Only paid rows count as money earned. */
+function summarizeInvoices(invoices, assumptions) {
+  const rows = computeInvoiceRows(invoices, assumptions);
+  const t = emptyTotals();
+  for (const row of rows) {
+    if (row.status === 'void') {
+      t.voidCount += 1;
+      continue;
+    }
+    t.invoiceCount += 1;
+    if (row.status === 'paid') {
+      t.paidCount += 1;
+      t.unitsPaid += row.units;
+      t.grossPaidUsd = round2(t.grossPaidUsd + row.grossUsd);
+      t.feesPaidUsd = round2(t.feesPaidUsd + row.feeTotalUsd);
+      t.netPaidUsd = round2(t.netPaidUsd + row.netUsd);
+    } else if (row.status === 'pending') {
+      t.pendingCount += 1;
+      t.unitsPending += row.units;
+      t.grossPendingUsd = round2(t.grossPendingUsd + row.grossUsd);
+      t.feesPendingUsd = round2(t.feesPendingUsd + row.feeTotalUsd);
+      t.netPendingUsd = round2(t.netPendingUsd + row.netUsd);
+    } else if (row.status === 'refunded') {
+      t.refundedCount += 1;
+      t.unitsRefunded += row.units;
+      t.grossRefundedUsd = round2(t.grossRefundedUsd + row.grossUsd);
+      t.feesRefundedUsd = round2(t.feesRefundedUsd + row.feeTotalUsd);
+      t.netRefundedUsd = round2(t.netRefundedUsd + row.netUsd);
+    }
+  }
+  t.unitsRecorded = t.unitsPaid + t.unitsPending + t.unitsRefunded;
+  t.grossRecordedUsd = round2(t.grossPaidUsd + t.grossPendingUsd + t.grossRefundedUsd);
+  t.netRecordedUsd = round2(t.netPaidUsd + t.netPendingUsd + t.netRefundedUsd);
+  t.averagePaidPriceUsd = t.unitsPaid > 0 ? round2(t.grossPaidUsd / t.unitsPaid) : null;
+  return { rows, totals: t };
+}
+
+function renderInvoicesCsv({ rows = [] }) {
+  const header = [
+    ...INVOICE_COLUMNS.slice(0, 5),
+    'gross_usd',
+    'platform_fee_usd',
+    'payment_fee_usd',
+    'refund_usd',
+    'net_usd',
+    'status',
+    'notes'
+  ];
+  const lines = [csvLine(header)];
+  for (const row of rows) {
+    lines.push(
+      csvLine([
+        row.invoiceId,
+        row.date,
+        row.product,
+        row.units,
+        row.unitPriceUsd,
+        row.grossUsd,
+        row.platformFeeUsd,
+        row.paymentFeeUsd,
+        row.refundUsd,
+        row.netUsd,
+        row.status,
+        row.notes
+      ])
+    );
+  }
+  return lines.join('\n') + '\n';
+}
+
+function renderTotalsCsv({ product, listing, totals, salesSource }) {
+  const t = totals || emptyTotals();
+  const rows = [
+    ['metric', 'value'],
+    ['product', product?.title || ''],
+    ['listed_price_usd', listing?.priceUsd ?? ''],
+    ['sales_source', salesSource || ''],
+    ['ledger_scope', 'all rows in data/invoices.csv'],
+    ['invoices_recorded', t.invoiceCount],
+    ['invoices_paid', t.paidCount],
+    ['invoices_pending', t.pendingCount],
+    ['invoices_refunded', t.refundedCount],
+    ['invoices_void', t.voidCount],
+    ['units_paid', t.unitsPaid],
+    ['gross_paid_usd', t.grossPaidUsd],
+    ['fees_paid_usd', t.feesPaidUsd],
+    ['net_paid_usd', t.netPaidUsd],
+    ['units_pending', t.unitsPending],
+    ['gross_pending_usd', t.grossPendingUsd],
+    ['net_pending_usd', t.netPendingUsd],
+    ['units_refunded', t.unitsRefunded],
+    ['gross_refunded_usd', t.grossRefundedUsd],
+    ['net_refunded_usd', t.netRefundedUsd],
+    ['units_recorded', t.unitsRecorded],
+    ['gross_recorded_usd', t.grossRecordedUsd],
+    ['net_recorded_usd', t.netRecordedUsd],
+    ['average_paid_price_usd', t.averagePaidPriceUsd == null ? '' : t.averagePaidPriceUsd]
+  ];
+  return rows.map(csvLine).join('\n') + '\n';
+}
+
 /**
  * Build every finance file for one product. Returns the record the dashboard
  * renders plus the files to write.
@@ -316,13 +639,20 @@ function buildFinancePackage({
   product,
   listing,
   assumptions: overrides = {},
-  salesSource = 'no seller account connected — assumptions only',
-  oneTimeCostUsd
+  salesSource = null,
+  oneTimeCostUsd,
+  invoices = []
 }) {
   const assumptions = normalizeAssumptions({
     ...(oneTimeCostUsd != null ? { oneTimeCostUsd } : {}),
     ...(overrides || {})
   });
+  const { rows: invoiceRows, totals } = summarizeInvoices(invoices, assumptions);
+  const resolvedSalesSource =
+    salesSource ||
+    (totals.invoiceCount > 0
+      ? `${totals.paidCount} paid invoice(s) recorded in data/invoices.csv; visitor counts are still an assumption, not a record`
+      : 'no seller account connected — assumptions only');
   const ladder = priceLadder(assumptions);
   // Start from the price the listing actually set. The ladder is a comparison
   // tool: it shows what each price would net, rather than overriding the seller.
@@ -337,6 +667,13 @@ function buildFinancePackage({
 
   const files = {
     'pricing.csv': renderPricingCsv({ product, listing, ladder, recommended, assumptions }),
+    'invoices.csv': renderInvoicesCsv({ rows: invoiceRows }),
+    'totals.csv': renderTotalsCsv({
+      product,
+      listing,
+      totals,
+      salesSource: resolvedSalesSource
+    }),
     'forecast.csv': renderForecastCsv({ months }),
     'finance.md': renderFinanceMarkdown({
       product,
@@ -345,8 +682,9 @@ function buildFinancePackage({
       ladder,
       months,
       assumptions,
-      source: salesSource,
-      ladderBest: bestLadder
+      source: resolvedSalesSource,
+      ladderBest: bestLadder,
+      totals
     })
   };
 
@@ -369,6 +707,27 @@ function buildFinancePackage({
       horizonMonths: months.length,
       forecastUnits: last.cumulativeUnits,
       forecastNetUsd: last.cumulativeNetUsd,
+      // Recorded ledger totals (data/invoices.csv) — real numbers, separate from the forecast.
+      invoiceCount: totals.invoiceCount,
+      paidCount: totals.paidCount,
+      pendingCount: totals.pendingCount,
+      refundedCount: totals.refundedCount,
+      voidCount: totals.voidCount,
+      unitsPaid: totals.unitsPaid,
+      grossPaidUsd: totals.grossPaidUsd,
+      feesPaidUsd: totals.feesPaidUsd,
+      netPaidUsd: totals.netPaidUsd,
+      unitsPending: totals.unitsPending,
+      grossPendingUsd: totals.grossPendingUsd,
+      netPendingUsd: totals.netPendingUsd,
+      unitsRefunded: totals.unitsRefunded,
+      grossRefundedUsd: totals.grossRefundedUsd,
+      netRefundedUsd: totals.netRefundedUsd,
+      unitsRecorded: totals.unitsRecorded,
+      grossRecordedUsd: totals.grossRecordedUsd,
+      netRecordedUsd: totals.netRecordedUsd,
+      averagePaidPriceUsd: totals.averagePaidPriceUsd,
+      ledgerFile: 'invoices.csv',
       assumptions: {
         platformFeePct: assumptions.platformFeePct,
         paymentFeePct: assumptions.paymentFeePct,
@@ -377,11 +736,13 @@ function buildFinancePackage({
         conversionPct: assumptions.conversionPct,
         monthlyGrowthPct: assumptions.monthlyGrowthPct
       },
-      salesSource
+      salesSource: resolvedSalesSource
     },
     ladder,
     months,
     assumptions,
+    invoiceRows,
+    totals,
     files
   };
 }
@@ -403,11 +764,19 @@ module.exports = {
   PRICE_POINTS,
   HORIZON_MONTHS,
   BASELINE_MONTHS,
+  INVOICE_COLUMNS,
   normalizeAssumptions,
   unitEconomics,
   priceLadder,
   forecastMonths,
   recommendPrice,
+  normalizeInvoices,
+  loadInvoices,
+  renderInvoicesTemplate,
+  computeInvoiceRows,
+  summarizeInvoices,
+  renderInvoicesCsv,
+  renderTotalsCsv,
   buildFinancePackage,
   writeFinanceFiles,
   renderPricingCsv,

@@ -10,8 +10,11 @@
  *   'not-wired'  -> the agent has a task and a dashboard, but nothing runs it yet.
  *
  * All six are wired. Sales and finance still do not send or read anything from
- * a seller account: sales drafts text a person sends by hand, and finance
- * computes real numbers on assumptions the user can edit.
+ * a seller account: sales drafts one message per lead the user keeps in
+ * data/leads.csv (the user sends them by hand), and finance computes fees,
+ * margin and break-even from editable assumptions, then totals the invoice
+ * ledger the user keeps in data/invoices.csv. Nothing is invented when those
+ * files are empty.
  *
  * Nothing outside this file should hardcode the roster.
  */
@@ -50,7 +53,7 @@ const AGENTS = [
     role: 'Turn the listing into the first conversations',
     engine: 'wired',
     engineNote:
-      'Drafts the first outreach message plus a three-touch follow-up and writes outreach.md and outreach.csv. It never sends anything: you copy, edit and send by hand.',
+      'Reads your lead list from data/leads.csv, drafts a first message plus follow-ups per lead and writes outreach.md and outreach.csv. It never sends anything: you copy, edit and send by hand.',
     icon: 'M4 19V9m5 10V5m5 14v-7m5 7V3'
   },
   {
@@ -68,7 +71,7 @@ const AGENTS = [
     role: 'Price the product and track what it earns',
     engine: 'wired',
     engineNote:
-      'Works out fees, margin, break-even and a six-month forecast from assumptions you can see, then writes pricing.csv, forecast.csv and finance.md. With no seller account the demand numbers are a labelled forecast, not earnings.',
+      'Works out fees, margin, break-even and a six-month forecast, then reads your invoice ledger in data/invoices.csv and writes real totals to totals.csv plus invoices.csv, pricing.csv, forecast.csv and finance.md. With no invoices logged, demand stays a labelled forecast.',
     icon: 'M3 17l6-6 4 4 7-8M14 7h6v6'
   }
 ];

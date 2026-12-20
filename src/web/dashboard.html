@@ -217,12 +217,12 @@
   <!-- ONBOARDING -->
   <section id="onboarding" class="card hidden">
     <h2>Set up once</h2>
-    <p class="hint" style="margin-top:0">Three fields. You can change all of them later.</p>
+    <p class="hint" style="margin-top:0">Pick a free model source. Everything can be changed later.</p>
 
     <form id="onboard-form">
       <label for="source">1. Model source</label>
       <select id="source" name="source">
-        <option value="ollama">Ollama on this PC (detected)</option>
+        <option value="ollama">Ollama on this PC (free, local)</option>
         <option value="groq">Groq free-tier API key</option>
         <option value="gemini">Google Gemini free-tier API key</option>
         <option value="stub">Offline sample (no key, no download)</option>
@@ -234,6 +234,10 @@
         <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key" />
         <div class="hint" id="key-hint"></div>
       </div>
+
+      <label for="model">Model (optional)</label>
+      <input id="model" placeholder="Leave blank for the provider default" maxlength="120" />
+      <div class="hint" id="model-hint"></div>
 
       <label for="niche">2. Niche</label>
       <input id="niche" placeholder="e.g. freelance bookkeeping, Notion for students" />
@@ -329,7 +333,10 @@
         <div id="s-key-box" class="hidden">
           <label for="s-apiKey">Replace API key</label>
           <input id="s-apiKey" type="password" autocomplete="off" placeholder="Leave blank to keep the saved key" />
+          <div class="hint" id="s-key-hint"></div>
         </div>
+        <label for="s-model">Model (optional)</label>
+        <input id="s-model" placeholder="Leave blank for the provider default" maxlength="120" />
         <label for="s-niche">Niche</label>
         <input id="s-niche" placeholder="Blank = you decide" />
         <label for="s-payout">Payout destination</label>
@@ -377,18 +384,48 @@
     sel.value = String(selected ?? 9);
   }
 
+  let onboardingTouched = false;
+
+  function applyOnboardingDetect(detect) {
+    const foundOllama = Boolean(detect && (detect.source === 'ollama' || detect.ollama));
+    $('source-hint').textContent = foundOllama
+      ? 'Ollama found on this PC. It is free and private, so it is the default.'
+      : 'Ollama not found. Pick the offline sample to try the whole team now, or paste a free key from Groq or Gemini.';
+    if (onboardingTouched) return;
+    if (foundOllama) {
+      $('source').value = 'ollama';
+      $('model').value = detect.model || '';
+    } else {
+      $('source').value = 'stub';
+      $('model').value = '';
+    }
+    syncKeyBox();
+  }
+
   function showOnboarding(detect) {
     $('onboarding').classList.remove('hidden');
     $('dashboard').classList.add('hidden');
-    $('source-hint').textContent = detect?.ollama
-      ? 'Ollama found on this PC. It is free and private, so it is the default.'
-      : 'Ollama not found. Pick the offline sample to try the whole team now, or paste a free key from Groq or Gemini.';
-    if (!detect?.ollama) $('source').value = 'stub';
-    syncKeyBox();
+    onboardingTouched = false;
+    applyOnboardingDetect(detect);
+    if (!detect) {
+      // The boot-time probe may still be running; ask once so a fast click still gets the real answer.
+      api('/api/detect')
+        .then((res) => {
+          if ($('onboarding').classList.contains('hidden')) return;
+          applyOnboardingDetect(res && res.auto ? res.auto : null);
+        })
+        .catch(() => {});
+    }
   }
 
   // Only the two API sources need a key. Ollama is local and the stub is offline.
   const NEEDS_KEY = { groq: true, gemini: true };
+  const MODEL_HINTS = {
+    ollama: 'Leave blank to use the best installed Ollama model (detected on save).',
+    groq: 'Leave blank for the free-tier default (llama-3.3-70b-versatile).',
+    gemini: 'Leave blank for the free-tier default (gemini-2.0-flash).',
+    stub: 'The offline sample has one deterministic model; no setting needed.'
+  };
 
   function syncKeyBox() {
     const src = $('source').value;
@@ -398,6 +435,18 @@
       src === 'groq'
         ? 'Free key at console.groq.com/keys — stored only in .env beside UniBot.'
         : 'Free key at aistudio.google.com/apikey — stored only in .env beside UniBot.';
+    $('model-hint').textContent = MODEL_HINTS[src] || '';
+  }
+
+  function syncSettingsKeyBox() {
+    const src = $('s-source').value;
+    $('s-key-box').classList.toggle('hidden', !NEEDS_KEY[src]);
+    const saved = state?.settings?.keysSaved || {};
+    if (NEEDS_KEY[src]) {
+      $('s-key-hint').textContent = saved[src]
+        ? 'A key is already saved in .env. Leave blank to keep it.'
+        : 'No key saved yet — paste one to use this source.';
+    }
   }
 
   async function load() {
@@ -416,9 +465,10 @@
     $('next-run').textContent = s.nextRun || '';
     fillHours(s.settings.hour);
     $('s-source').value = s.settings.source || 'ollama';
+    $('s-model').value = s.settings.model || '';
     $('s-niche').value = s.settings.niche || '';
     $('s-payout').value = s.settings.payout || '';
-    $('s-key-box').classList.toggle('hidden', !NEEDS_KEY[$('s-source').value]);
+    syncSettingsKeyBox();
     renderTeam(s.team);
 
     const today = s.today;
@@ -534,6 +584,8 @@
       if (agent.output.artifact) return agent.output.artifact;
       if (agent.output.title) return agent.output.title;
       if (agent.output.niche) return agent.output.niche;
+      if (agent.output.leadCount != null) return agent.output.leadCount + ' lead draft(s)';
+      if (agent.output.invoiceCount != null) return agent.output.invoiceCount + ' invoice(s) · ' + money(agent.output.netPaidUsd || 0) + ' net';
       if (agent.output.queuedJobs != null) return agent.output.queuedJobs + ' job(s) in the queue';
     }
     if (agent.status === 'running') return 'Working now…';
@@ -598,34 +650,49 @@
       );
     }
     if (agent.id === 'sales') {
+      const drafts = Array.isArray(out.drafts) ? out.drafts : [];
       return (
         '<dl class="kv" style="margin-top:12px">' +
+        '<dt>Leads</dt><dd>' + esc(out.leadCount ?? drafts.length) + ' from data/' + esc(out.leadsFile || 'leads.csv') +
+        (Array.isArray(out.skippedLeads) && out.skippedLeads.length ? ' (' + esc(out.skippedLeads.length) + ' skipped)' : '') + '</dd>' +
         '<dt>Channel</dt><dd>' + esc(out.channel || '—') + '</dd>' +
         '<dt>Who</dt><dd>' + esc(out.targetBuyer || '—') + '</dd>' +
         '<dt>Subject</dt><dd>' + esc(out.subject || '—') + '</dd>' +
         '</dl>' +
         (out.message
-          ? '<div class="taskbox"><b>First message</b>' + esc(out.message) + '</div>'
+          ? '<div class="taskbox"><b>Base message</b>' + esc(out.message) + '</div>'
+          : '') +
+        (drafts.length
+          ? '<div class="taskbox"><b>Per-lead drafts</b><ul class="outline">' +
+            drafts.map((d) => '<li>' + esc(d.name || d.contact || d.leadId) + (d.contact ? ' · ' + esc(d.contact) : '') + (d.subject ? ' — ' + esc(d.subject) : '') + '</li>').join('') +
+            '</ul></div>'
           : '') +
         (Array.isArray(out.followUps) && out.followUps.length
           ? '<div class="taskbox"><b>Follow-ups</b><ul class="outline">' +
             out.followUps.map((f) => '<li>Day ' + esc(f.day) + ': ' + esc(f.message) + '</li>').join('') +
             '</ul></div>'
           : '') +
-        '<p class="hint" style="margin-top:10px">Written to <code>outreach.md</code> in the run folder. UniBot never sends these — you copy, edit and send them yourself.</p>'
+        '<p class="hint" style="margin-top:10px">Written to <code>outreach.md</code> and <code>outreach.csv</code> in the run folder. UniBot never sends these — you copy, edit and send them yourself.</p>'
       );
     }
     if (agent.id === 'finance') {
+      const hasInvoices = Number(out.invoiceCount) > 0;
       return (
         '<dl class="kv" style="margin-top:12px">' +
         '<dt>Recommended price</dt><dd>' + money(out.priceUsd) + '</dd>' +
         '<dt>You keep</dt><dd>' + money(out.marginUsd) + ' per sale (' + esc(out.marginPct) + '%)</dd>' +
         '<dt>Break-even</dt><dd>' + (out.breakEvenUnits == null ? '—' : esc(out.breakEvenUnits) + ' sale(s)') + '</dd>' +
+        '<dt>Invoices</dt><dd>' +
+        (hasInvoices
+          ? esc(out.paidCount) + ' paid · ' + esc(out.unitsPaid) + ' unit(s) · ' + money(out.grossPaidUsd) + ' gross · ' + money(out.netPaidUsd) + ' net' +
+            (Number(out.pendingCount) > 0 ? ' · ' + esc(out.pendingCount) + ' pending (' + money(out.netPendingUsd) + ')' : '')
+          : 'None recorded yet — add rows to <code>data/invoices.csv</code>') +
+        '</dd>' +
         '<dt>Forecast</dt><dd>' + esc(out.forecastUnits) + ' copies over ' + esc(out.horizonMonths) + ' months (' + money(out.forecastNetUsd) + ' net)</dd>' +
         '</dl>' +
-        '<p class="hint" style="margin-top:10px">Fee, margin and break-even math is real for the stated assumptions. ' +
+        '<p class="hint" style="margin-top:10px">Fee, margin and invoice totals are exact for the listed assumptions and ledger. ' +
         esc(out.salesSource || 'No seller account connected, so demand is a forecast.') + '</p>' +
-        '<p class="hint">Written to <code>pricing.csv</code>, <code>forecast.csv</code> and <code>finance.md</code>.</p>'
+        '<p class="hint">Written to <code>pricing.csv</code>, <code>invoices.csv</code>, <code>totals.csv</code>, <code>forecast.csv</code> and <code>finance.md</code>.</p>'
       );
     }
     if (agent.id === 'operations') {
@@ -689,9 +756,17 @@
     }
   }
 
-  $('source').addEventListener('change', syncKeyBox);
+  $('onboard-form').addEventListener('input', () => {
+    onboardingTouched = true;
+  });
+  $('source').addEventListener('change', () => {
+    onboardingTouched = true;
+    $('model').value = '';
+    syncKeyBox();
+  });
   $('s-source').addEventListener('change', () => {
-    $('s-key-box').classList.toggle('hidden', !NEEDS_KEY[$('s-source').value]);
+    $('s-model').value = '';
+    syncSettingsKeyBox();
   });
 
   $('onboard-form').addEventListener('submit', async (e) => {
@@ -707,6 +782,7 @@
         body: JSON.stringify({
           source,
           apiKey: $('apiKey').value.trim(),
+          model: $('model').value.trim(),
           niche: $('niche').value.trim(),
           payout: $('payout').value.trim()
         })
@@ -767,7 +843,7 @@
     try {
       await api('/api/team/start', { method: 'POST', body: JSON.stringify({ idea }) });
       msg.className = 'msg ok';
-      msg.textContent = 'Team started. The wired agents run now; the rest say what is missing.';
+      msg.textContent = 'Team started. All six agents run on the same engine.';
       await load();
     } catch (err) {
       msg.className = 'msg err';
@@ -788,6 +864,7 @@
         body: JSON.stringify({
           source: $('s-source').value,
           apiKey: $('s-apiKey').value.trim(),
+          model: $('s-model').value.trim(),
           hour: Number($('s-hour').value),
           niche: $('s-niche').value.trim(),
           payout: $('s-payout').value.trim()

@@ -6,8 +6,14 @@ const path = require('node:path');
 const { buildPdf } = require('../artifacts/pdf');
 const { buildZip } = require('../artifacts/zip');
 const { parseJsonLoose } = require('../providers/json');
-const { normalizeOutreach, renderOutreachMarkdown, renderOutreachCsv } = require('../sales');
-const { buildFinancePackage, writeFinanceFiles } = require('../finance');
+const {
+  normalizeOutreach,
+  loadLeads,
+  buildLeadDrafts,
+  renderOutreachMarkdown,
+  renderOutreachCsv
+} = require('../sales');
+const { buildFinancePackage, writeFinanceFiles, loadInvoices } = require('../finance');
 const prompts = require('./prompts');
 const { localDateKey } = require('../core/scheduler');
 const { newRunId, nowIso } = require('../store');
@@ -365,8 +371,9 @@ async function runRoutine({
     };
     fs.writeFileSync(path.join(outboxDir, 'listing.md'), listingMd, 'utf8');
 
-    // ---- sales: draft the first conversation, never send it.
+    // ---- sales: read the seller's leads, draft one message each, never send.
     onStage('sales');
+    const leadBook = loadLeads({ dataDir: config.dataDir });
     const salesRaw = await provider.complete({
       system: prompts.SALES_SYSTEM,
       prompt: prompts.salesPrompt({ product, idea, listing, link: storefrontLink }),
@@ -374,20 +381,52 @@ async function runRoutine({
       maxTokens: 1_200
     });
     const outreach = normalizeOutreach(parseJsonLoose(salesRaw), { product, idea, listing });
-    fs.writeFileSync(path.join(outboxDir, 'outreach.md'), renderOutreachMarkdown({ outreach, product, listing, storefrontLink }), 'utf8');
-    fs.writeFileSync(path.join(outboxDir, 'outreach.csv'), renderOutreachCsv({ outreach }), 'utf8');
+    const leadDrafts = buildLeadDrafts({ outreach, leads: leadBook.leads, runDate });
+    outreach.drafts = leadDrafts;
+    outreach.leadCount = leadDrafts.length;
+    outreach.skippedLeads = leadBook.skipped;
+    outreach.leadsFile = leadBook.file;
+    outreach.leadsCreated = leadBook.created;
+    fs.writeFileSync(
+      path.join(outboxDir, 'outreach.md'),
+      renderOutreachMarkdown({
+        outreach,
+        product,
+        listing,
+        storefrontLink,
+        leads: leadBook.leads,
+        drafts: leadDrafts,
+        runDate,
+        sourceFile: leadBook.file
+      }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(outboxDir, 'outreach.csv'),
+      renderOutreachCsv({ outreach, drafts: leadDrafts, runDate }),
+      'utf8'
+    );
     onStage('sales:done', { idea, product, listing, outreach });
 
-    // ---- finance: real arithmetic on visible assumptions, in its own files.
+    // ---- finance: real arithmetic over prices and the recorded invoice ledger.
     onStage('finance');
+    const invoiceBook = loadInvoices({ dataDir: config.dataDir });
     const finance = buildFinancePackage({
       product,
       listing,
-      salesSource: 'no seller account connected — visitor counts are an assumption, not a record',
+      invoices: invoiceBook.invoices,
       assumptions: store.getSetting('financeAssumptions', null) || {}
     });
+    finance.record.skippedInvoices = invoiceBook.skipped;
     const financeFiles = writeFinanceFiles(outboxDir, finance.files);
-    onStage('finance:done', { idea, product, listing, finance: finance.record, financeFiles });
+    onStage('finance:done', {
+      idea,
+      product,
+      listing,
+      finance: finance.record,
+      financeFiles,
+      invoiceRows: finance.invoiceRows
+    });
 
     // The manifest is written last so it names the sales and finance files.
     listingJson.outreach = outreach;

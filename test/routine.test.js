@@ -205,6 +205,125 @@ test('routine: the same run also writes sales and finance files into the outbox'
   }
 });
 
+test('routine: leads and invoices in data/ feed the sales drafts and finance totals', async () => {
+  const config = tmpConfig();
+  const store = openStore(':memory:');
+  try {
+    fs.mkdirSync(config.dataDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(config.dataDir, 'leads.csv'),
+      'id,name,email,handle,company,source,notes,status\n' +
+        'L-1,Priya Shah,priya@example.com,,Shah Bookkeeping,LinkedIn,Asked about monthly close checklists,new\n' +
+        'L-2,,,marco_designs,Marco Studio,Instagram,,new\n' +
+        'L-3,No Contact,nope@example.com,,,,,unsubscribed\n',
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(config.dataDir, 'invoices.csv'),
+      'invoice_id,date,product,units,unit_price_usd,platform_fee_usd,payment_fee_usd,refund_usd,status,notes\n' +
+        'INV-100,2026-12-19,Freelance Bookkeeping Playbook,2,9,,,,paid,first customer\n' +
+        'INV-101,2026-12-20,Freelance Bookkeeping Playbook,1,9,,,,pending,awaiting payout\n',
+      'utf8'
+    );
+
+    const result = await runRoutine({
+      store,
+      config,
+      provider: createStubProvider({ niche: 'freelance bookkeeping' }),
+      runDate: '2026-12-20',
+      niche: 'freelance bookkeeping',
+      storefrontLink: 'https://aarav.gumroad.com/l/bookkeeping',
+      log: quiet
+    });
+
+    const dir = path.join(config.outboxDir, '2026-12-20');
+    const outreach = fs.readFileSync(path.join(dir, 'outreach.md'), 'utf8');
+    assert.match(outreach, /## Leads from data\/leads\.csv \(2\)/);
+    assert.match(outreach, /Priya Shah/);
+    assert.match(outreach, /Shah Bookkeeping/);
+    assert.match(outreach, /marco_designs/);
+    assert.match(outreach, /Price: \$9\.00 USD/);
+    assert.doesNotMatch(outreach, /No Contact/);
+
+    const tracker = fs.readFileSync(path.join(dir, 'outreach.csv'), 'utf8').trim().split(/\r?\n/);
+    assert.equal(tracker.length, 3);
+    assert.match(tracker[1], /^L-1,Priya Shah,priya@example\.com,Shah Bookkeeping,email,.*,2026-12-20,2026-12-23,2026-12-29,2027-01-10,todo,,/);
+
+    // Paid: 2 units at $9 = $18 gross, 10% + $0.50 fee per unit = $2.80, 2% refund = $0.36, net $14.84.
+    const totals = fs.readFileSync(path.join(dir, 'totals.csv'), 'utf8');
+    assert.match(totals, /^invoices_recorded,2$/m);
+    assert.match(totals, /^invoices_paid,1$/m);
+    assert.match(totals, /^invoices_pending,1$/m);
+    assert.match(totals, /^units_paid,2$/m);
+    assert.match(totals, /^gross_paid_usd,18$/m);
+    assert.match(totals, /^fees_paid_usd,3\.16$/m);
+    assert.match(totals, /^net_paid_usd,14\.84$/m);
+    assert.match(totals, /^net_pending_usd,7\.42$/m);
+    assert.match(totals, /^average_paid_price_usd,9$/m);
+
+    const ledger = fs.readFileSync(path.join(dir, 'invoices.csv'), 'utf8').trim().split(/\r?\n/);
+    assert.equal(ledger.length, 3);
+    assert.match(ledger[1], /^INV-100,2026-12-19,Freelance Bookkeeping Playbook,2,9,18,2\.8,0,0\.36,14\.84,paid,/);
+
+    const financeMd = fs.readFileSync(path.join(dir, 'finance.md'), 'utf8');
+    assert.match(financeMd, /## Recorded invoices/);
+    assert.match(financeMd, /Paid: \*\*1\*\* invoice\(s\), \*\*2\*\* unit/);
+    assert.match(financeMd, /\$14\.84/);
+
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'listing.json'), 'utf8'));
+    assert.equal(manifest.outreach.leadCount, 2);
+    assert.equal(manifest.outreach.drafts.length, 2);
+    assert.equal(manifest.outreach.skippedLeads.length, 1);
+    assert.equal(manifest.finance.invoiceCount, 2);
+    assert.equal(manifest.finance.paidCount, 1);
+    assert.equal(manifest.finance.netPaidUsd, 14.84);
+    assert.ok(manifest.files.includes('totals.csv'));
+    assert.ok(manifest.files.includes('invoices.csv'));
+    assert.equal(result.finance.netPaidUsd, 14.84);
+    assert.equal(result.outreach.leadCount, 2);
+
+    // Re-running keeps the seller's files and refreshes the output.
+    const rerun = await runRoutine({
+      store,
+      config,
+      provider: createStubProvider({ niche: 'freelance bookkeeping' }),
+      runDate: '2026-12-20',
+      niche: 'freelance bookkeeping',
+      log: quiet
+    });
+    assert.equal(rerun.outreach.leadCount, 2);
+  } finally {
+    store.close();
+    config.cleanup();
+  }
+});
+
+test('routine: no leads or invoices are created as templates and labelled as empty', async () => {
+  const config = tmpConfig();
+  const store = openStore(':memory:');
+  try {
+    const result = await runRoutine({
+      store,
+      config,
+      provider: createStubProvider({ niche: 'etsy digital sellers' }),
+      runDate: '2026-12-20',
+      niche: 'etsy digital sellers',
+      log: quiet
+    });
+    assert.ok(fs.existsSync(path.join(config.dataDir, 'leads.csv')));
+    assert.ok(fs.existsSync(path.join(config.dataDir, 'invoices.csv')));
+    const outreach = fs.readFileSync(path.join(config.outboxDir, '2026-12-20', 'outreach.md'), 'utf8');
+    assert.match(outreach, /No leads in data\/leads\.csv yet/);
+    const financeMd = fs.readFileSync(path.join(config.outboxDir, '2026-12-20', 'finance.md'), 'utf8');
+    assert.match(financeMd, /No invoices recorded in `data\/invoices\.csv` yet/);
+    assert.equal(result.finance.invoiceCount, 0);
+    assert.match(result.finance.salesSource, /no seller account/i);
+  } finally {
+    store.close();
+    config.cleanup();
+  }
+});
+
 test('routine: payout note from settings reaches the listing file', async () => {
   const config = tmpConfig();
   const store = openStore(':memory:');
