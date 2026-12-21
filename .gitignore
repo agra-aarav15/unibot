@@ -15,6 +15,9 @@ build/
 *.exe
 *.zip
 
+# Local verification screenshots
+/screenshots/
+
 # OS & editor artifacts
 .DS_Store
 Thumbs.db
