@@ -3,682 +3,986 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light" />
+<meta name="description" content="UniBot: your own private AI team. One idea in, six agents out. No login." />
 <title>UniBot</title>
 <style>
   :root {
-    --bg: #f6f5f2;
-    --panel: #ffffff;
-    --ink: #16151a;
-    --muted: #6b6875;
-    --line: #e3e0da;
-    --accent: #6b5ce7;
-    --accent-soft: #efeafe;
-    --good: #0f7a55;
-    --bad: #b3261e;
-    --radius: 14px;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #131216;
-      --panel: #1b1a20;
-      --ink: #f2f0f5;
-      --muted: #a09cab;
-      --line: #2c2a33;
-      --accent: #9b8cff;
-      --accent-soft: #26212f;
-      --good: #4cc38a;
-      --bad: #ff7b72;
-    }
+    --bg: #ffffff;
+    --fg: #000000;
+    --muted: #5c5c5c;
+    --line: #e6e6e6;
+    --soft: #fafafa;
+    --bad: #b42318;
+    --bad-soft: #fef3f2;
+    --radius: 12px;
+    --font: "Geist", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, "Geist Mono", "Cascadia Mono", Consolas, Menlo, monospace;
   }
   * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
   body {
     margin: 0;
     background: var(--bg);
-    color: var(--ink);
-    font: 15px/1.55 "Segoe UI", system-ui, -apple-system, sans-serif;
-  }
-  .wrap { max-width: 860px; margin: 0 auto; padding: 40px 22px 80px; }
-  header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
-  h1 { font-size: 26px; margin: 0; letter-spacing: -0.02em; }
-  .tag { font-size: 12px; color: var(--muted); }
-  .lede { color: var(--muted); margin: 0 0 26px; max-width: 60ch; }
-  .card {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 20px 22px;
-    margin-bottom: 18px;
-  }
-  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 14px; }
-  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-  .spread { justify-content: space-between; }
-  label { display: block; font-size: 13px; font-weight: 600; margin: 14px 0 6px; }
-  .hint { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
-  input, select, textarea {
-    width: 100%;
-    padding: 10px 12px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--bg);
-    color: var(--ink);
-    font: inherit;
-  }
-  input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-  button {
-    font: inherit;
-    font-weight: 600;
-    border: 0;
-    border-radius: 10px;
-    padding: 10px 18px;
-    background: var(--accent);
-    color: #fff;
-    cursor: pointer;
-  }
-  button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
-  button:disabled { opacity: 0.55; cursor: default; }
-  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 4px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-  .pill.bad { background: transparent; color: var(--bad); }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-  .kv { display: grid; grid-template-columns: 120px 1fr; gap: 6px 14px; font-size: 14px; }
-  .kv dt { color: var(--muted); }
-  .kv dd { margin: 0; word-break: break-word; }
-  .listing {
-    white-space: pre-wrap;
-    font: 13px/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace;
-    background: var(--bg);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 14px;
-    max-height: 340px;
-    overflow: auto;
-    margin: 0;
-  }
-  .runs { list-style: none; padding: 0; margin: 0; }
-  .runs li { display: grid; grid-template-columns: 92px 1fr auto; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line); font-size: 14px; }
-  .runs li:first-child { border-top: 0; }
-  .runs .date { color: var(--muted); font-variant-numeric: tabular-nums; }
-  .runs .meta { color: var(--muted); font-size: 12.5px; }
-  .empty { color: var(--muted); font-size: 14px; }
-  .msg { min-height: 20px; font-size: 13.5px; margin-top: 10px; }
-  .msg.err { color: var(--bad); }
-  .msg.ok { color: var(--good); }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
-  @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } .runs li { grid-template-columns: 80px 1fr; } }
-  .hidden { display: none !important; }
-  code { background: var(--bg); padding: 1px 5px; border-radius: 5px; font-size: 13px; }
-  footer { color: var(--muted); font-size: 12.5px; margin-top: 30px; }
-
-  /* ---- team: one idea in, six agents out ---- */
-  .idea-bar { display: flex; gap: 10px; align-items: stretch; }
-  .idea-bar input { flex: 1 1 auto; min-width: 0; }
-  .idea-bar button { flex: 0 0 auto; }
-  .examples { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-  .examples button {
-    background: transparent; color: var(--muted); border: 1px dashed var(--line);
-    border-radius: 999px; padding: 5px 12px; font-size: 12.5px; font-weight: 500;
-  }
-  .examples button:hover { color: var(--ink); border-style: solid; }
-  .team {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
-    gap: 12px;
-    margin-top: 16px;
-  }
-  .agent {
-    position: relative;
-    text-align: left;
-    background: var(--panel);
-    color: var(--ink);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 15px 16px 14px;
-    cursor: pointer;
-    font: inherit;
-    font-weight: 400;
+    color: var(--fg);
+    font: 15px/1.55 var(--font);
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
     display: flex;
     flex-direction: column;
-    gap: 9px;
-    min-height: 158px;
-    transition: border-color .12s ease, transform .12s ease;
   }
-  .agent:hover { border-color: var(--accent); transform: translateY(-1px); }
-  .agent:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .agent[aria-expanded="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
-  .agent-top { display: flex; align-items: center; gap: 10px; }
-  .agent-icon {
-    width: 32px; height: 32px; flex: 0 0 32px; border-radius: 9px;
-    display: grid; place-items: center;
-    background: var(--accent-soft); color: var(--accent);
+  a { color: inherit; }
+  button { font: inherit; cursor: pointer; }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
   }
-  .agent-icon svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-  .agent-name { font-weight: 650; font-size: 14.5px; line-height: 1.25; }
-  .agent-role { color: var(--muted); font-size: 12.5px; line-height: 1.35; }
-  .badge {
-    display: inline-flex; align-items: center; gap: 6px;
-    font-size: 11.5px; font-weight: 700; letter-spacing: .02em;
-    padding: 3px 9px; border-radius: 999px; align-self: flex-start;
-    background: var(--bg); color: var(--muted); border: 1px solid var(--line);
-    text-transform: capitalize;
+  .skip {
+    position: absolute; left: -999px; top: 8px; z-index: 100;
+    background: #000; color: #fff; padding: 8px 14px; border-radius: 8px;
   }
-  .badge .dot { width: 6px; height: 6px; }
-  .badge[data-state="done"] { color: var(--good); border-color: color-mix(in srgb, var(--good) 35%, var(--line)); }
-  .badge[data-state="running"], .badge[data-state="queued"] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
-  .badge[data-state="failed"] { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, var(--line)); }
-  .badge[data-state="not-wired"] { color: var(--muted); border-style: dashed; }
-  .badge[data-state="running"] .dot { animation: pulse 1.1s ease-in-out infinite; }
-  @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .25 } }
-  .agent-meta { color: var(--muted); font-size: 12px; margin-top: auto; }
-  .panel {
-    margin-top: 14px;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-left: 3px solid var(--accent);
-    border-radius: var(--radius);
-    padding: 20px 22px;
+  .skip:focus { left: 8px; }
+  :focus-visible { outline: 2px solid #000; outline-offset: 2px; border-radius: 4px; }
+  .hidden { display: none !important; }
+
+  /* ---- top bar ---- */
+  .topbar {
+    position: sticky; top: 0; z-index: 40;
+    background: #ffffff;
+    border-bottom: 1px solid var(--line);
   }
-  .panel[data-state="not-wired"] { border-left-style: dashed; border-left-color: var(--muted); }
-  .panel-head { display: flex; align-items: flex-start; gap: 12px; justify-content: space-between; flex-wrap: wrap; }
-  .panel h3 { margin: 0; font-size: 17px; letter-spacing: -.01em; }
-  .panel .close {
-    background: transparent; color: var(--muted); border: 1px solid var(--line);
-    padding: 5px 11px; font-size: 13px;
+  .bar {
+    max-width: 1120px; margin: 0 auto; padding: 0 24px;
+    height: 58px; display: flex; align-items: center; gap: 24px;
   }
-  .taskbox {
-    margin: 14px 0 4px; padding: 12px 14px;
-    background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
-    font-size: 13.5px;
+  .brand {
+    display: inline-flex; align-items: center; gap: 10px;
+    text-decoration: none; font-weight: 700; font-size: 16px; letter-spacing: -0.02em;
   }
-  .taskbox b { display: block; font-size: 11.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 5px; }
-  .outline { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
-  .outline li { margin: 2px 0; }
-  .taglist { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
-  .taglist span { background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 600; }
-  .flag {
+  .logo {
+    width: 26px; height: 26px; border-radius: 7px; background: #000; color: #fff;
+    display: inline-grid; place-items: center; font-size: 14px; font-weight: 800; line-height: 1;
+  }
+  .topnav { display: flex; gap: 4px; align-items: center; }
+  .topnav a {
+    text-decoration: none; font-size: 14px; font-weight: 500; color: var(--muted);
+    padding: 6px 12px; border-radius: 8px; line-height: 1.4;
+  }
+  .topnav a:hover { color: var(--fg); background: var(--soft); }
+  .topnav a.active { color: #fff; background: #000; }
+  .who { margin-left: auto; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .who a { color: var(--fg); font-weight: 600; text-decoration: none; border-bottom: 1px solid transparent; }
+  .who a:hover { border-bottom-color: #000; }
+
+  /* ---- layout ---- */
+  main { flex: 1 0 auto; width: 100%; max-width: 1120px; margin: 0 auto; padding: 36px 24px 64px; }
+  .foot {
+    border-top: 1px solid var(--line);
+    padding: 22px 24px 26px;
+    color: var(--muted); font-size: 13px;
+  }
+  .foot-in { max-width: 1072px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; justify-content: space-between; }
+  .foot a { color: var(--fg); font-weight: 500; text-decoration: none; border-bottom: 1px solid var(--line); }
+  .foot a:hover { border-bottom-color: #000; }
+  .foot-links { display: flex; flex-wrap: wrap; gap: 16px; }
+
+  /* ---- type ---- */
+  .eyebrow {
+    margin: 0 0 12px; font: 600 12px/1.4 var(--mono); letter-spacing: 0.06em;
+    text-transform: uppercase; color: var(--muted);
+  }
+  h1 { margin: 0; font-size: clamp(30px, 4.6vw, 48px); line-height: 1.05; letter-spacing: -0.035em; font-weight: 700; }
+  h2 { margin: 0 0 12px; font-size: 15px; letter-spacing: -0.01em; font-weight: 650; }
+  .sub { margin: 14px 0 0; color: var(--muted); font-size: 16px; max-width: 62ch; line-height: 1.55; }
+  .muted { color: var(--muted); }
+  .mono { font-family: var(--mono); font-size: 12.5px; }
+  .msg { min-height: 20px; font-size: 13.5px; margin: 10px 0 0; }
+  .msg.err { color: var(--bad); font-weight: 500; }
+  .msg.ok { color: var(--fg); font-weight: 500; }
+
+  /* ---- forms & buttons ---- */
+  input, select, textarea {
+    width: 100%; padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px;
+    background: #fff; color: var(--fg); font: inherit;
+  }
+  input::placeholder, textarea::placeholder { color: #777; }
+  input:hover, select:hover, textarea:hover { border-color: #bdbdbd; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid #000; outline-offset: 0; border-color: #000; }
+  label { display: block; font-size: 13px; font-weight: 600; margin: 16px 0 6px; }
+  .field:first-child label { margin-top: 0; }
+  .hint { font-size: 12.5px; color: var(--muted); margin-top: 5px; line-height: 1.45; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    font-weight: 600; font-size: 14px; line-height: 1.2;
+    border: 1px solid #000; border-radius: 10px; padding: 11px 18px;
+    background: #000; color: #fff; text-decoration: none; white-space: nowrap;
+  }
+  .btn:hover { background: #242424; border-color: #242424; }
+  .btn.ghost { background: #fff; color: #000; border-color: var(--line); }
+  .btn.ghost:hover { border-color: #000; background: var(--soft); }
+  .btn.sm { padding: 7px 13px; font-size: 13px; border-radius: 8px; }
+  .btn:disabled { opacity: 0.5; cursor: default; }
+  .card {
+    background: #fff; border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 22px 24px;
+  }
+  .card + .card { margin-top: 16px; }
+
+  /* ---- status ---- */
+  .status {
     display: inline-flex; align-items: center; gap: 7px;
-    font-size: 12.5px; color: var(--muted);
-    border: 1px dashed var(--line); border-radius: 8px; padding: 7px 10px; margin-top: 10px;
+    font-size: 12px; font-weight: 600; line-height: 1.2;
+    padding: 4px 10px; border-radius: 999px;
+    border: 1px solid var(--line); background: #fff; color: var(--muted);
+    white-space: nowrap;
   }
-  .flag b { color: var(--ink); font-weight: 650; }
-  .dl a { color: var(--accent); font-weight: 600; }
-  @media (max-width: 640px) {
-    .idea-bar { flex-direction: column; }
-    .wrap { padding-top: 26px; }
+  .status .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .status[data-state="done"] { background: #000; border-color: #000; color: #fff; }
+  .status[data-state="running"], .status[data-state="queued"] { border-color: #000; color: #000; }
+  .status[data-state="running"] .dot { animation: pulse 1s ease-in-out infinite; }
+  .status[data-state="failed"] { border-color: #e3a39d; color: var(--bad); background: var(--bad-soft); }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .2; } }
+  @media (prefers-reduced-motion: reduce) {
+    .status[data-state="running"] .dot { animation: none; }
+    html { scroll-behavior: auto; }
+  }
+
+  /* ---- setup ---- */
+  .setup-wrap { max-width: 620px; margin: 0 auto; }
+  .setup-head { margin-bottom: 24px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .spread { justify-content: space-between; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+
+  /* ---- agents overview ---- */
+  .hero { max-width: 760px; margin: 18px 0 40px; }
+  .ideabar { display: flex; gap: 10px; margin-top: 26px; }
+  .ideabar input { flex: 1 1 auto; min-width: 0; padding: 13px 15px; font-size: 15px; }
+  .ideabar .btn { padding: 13px 22px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .chip {
+    background: #fff; color: var(--muted); border: 1px solid var(--line);
+    border-radius: 999px; padding: 5px 12px; font-size: 12.5px; font-weight: 500;
+  }
+  .chip:hover { color: #000; border-color: #000; }
+  .sectionhead { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin: 0 0 14px; flex-wrap: wrap; }
+  .sectionhead h2 { margin: 0; font-size: 17px; letter-spacing: -0.02em; }
+  .sectionhead > * { min-width: 0; overflow-wrap: anywhere; }
+  .grid6 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .agent-card {
+    display: flex; flex-direction: column; gap: 10px; min-height: 196px; min-width: 0;
+    padding: 18px 18px 16px; border: 1px solid var(--line); border-radius: var(--radius);
+    background: #fff; text-decoration: none; color: inherit;
+    transition: border-color .12s ease, box-shadow .12s ease, transform .12s ease;
+  }
+  .agent-card:hover { border-color: #000; transform: translateY(-1px); box-shadow: 0 6px 20px rgba(0,0,0,.06); }
+  .agent-card:focus-visible { outline: 2px solid #000; outline-offset: 2px; }
+  .agent-top { display: flex; align-items: center; gap: 11px; }
+  .agent-icon {
+    width: 34px; height: 34px; flex: 0 0 34px; border-radius: 9px;
+    display: grid; place-items: center; background: #000; color: #fff;
+  }
+  .agent-icon svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .agent-icon.big { width: 52px; height: 52px; flex-basis: 52px; border-radius: 13px; }
+  .agent-icon.big svg { width: 25px; height: 25px; }
+  .agent-name { font-weight: 650; font-size: 16px; letter-spacing: -0.015em; line-height: 1.2; }
+  .agent-role { color: var(--muted); font-size: 13px; line-height: 1.4; }
+  .agent-foot { margin-top: auto; display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; padding-top: 6px; min-width: 0; }
+  .agent-meta {
+    color: var(--muted); font-size: 12px; line-height: 1.4; flex: 1 1 auto; min-width: 0;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+  }
+  .open-link { font-size: 12.5px; font-weight: 600; white-space: nowrap; flex: 0 0 auto; }
+
+  /* ---- agent dashboard ---- */
+  .back {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 550;
+    color: var(--muted); text-decoration: none; margin-bottom: 20px;
+  }
+  .back:hover { color: #000; }
+  .agent-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 22px; }
+  .agent-head .titles { flex: 1 1 260px; min-width: 0; }
+  .agent-head h1 { font-size: clamp(26px, 4vw, 36px); }
+  .agent-head .sub { margin-top: 6px; font-size: 15px; }
+  .agent-tabs { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 10px; margin-bottom: 16px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .agent-tabs::-webkit-scrollbar { display: none; }
+  .agent-tabs a {
+    text-decoration: none; font-size: 13px; font-weight: 550; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 999px; padding: 6px 13px; white-space: nowrap;
+  }
+  .agent-tabs a:hover { color: #000; border-color: #000; }
+  .agent-tabs a.active { background: #000; color: #fff; border-color: #000; }
+  .agent-tabs a { flex: 0 0 auto; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+  .cols .card + .card { margin-top: 0; }
+  .cols .card { min-width: 0; }
+  .kv { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px 16px; margin: 0; font-size: 14px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; word-break: break-word; }
+  .box {
+    margin: 14px 0 0; padding: 13px 15px; background: var(--soft);
+    border: 1px solid var(--line); border-radius: 10px; font-size: 13.5px; line-height: 1.55;
+  }
+  .box b {
+    display: block; font: 600 11px/1.4 var(--mono); text-transform: uppercase;
+    letter-spacing: 0.07em; color: var(--muted); margin-bottom: 6px;
+  }
+  .outline { margin: 4px 0 0; padding-left: 18px; }
+  .outline li { margin: 3px 0; }
+  .taglist { display: flex; flex-wrap: wrap; gap: 6px; }
+  .taglist span { background: #000; color: #fff; border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 550; }
+  .empty { color: var(--muted); font-size: 14px; margin: 0; }
+  .listening { list-style: none; margin: 0; padding: 0; }
+  .listening li { padding: 12px 0; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+  .listening li:first-child { border-top: 0; padding-top: 0; }
+  .listening .name { font-weight: 600; }
+  .listening .meta { color: var(--muted); font-size: 12.5px; }
+  .pull { margin-top: 16px; }
+  .cta-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+
+  /* ---- runs ---- */
+  .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
+  .page-head h1 { font-size: clamp(28px, 4vw, 38px); }
+  .page-head .sub { margin-top: 8px; font-size: 15px; }
+  .listing {
+    white-space: pre-wrap; word-break: break-word;
+    font: 13px/1.65 var(--mono); background: var(--soft);
+    border: 1px solid var(--line); border-radius: 10px; padding: 14px;
+    max-height: 360px; overflow: auto; margin: 14px 0 0;
+  }
+  .runs { list-style: none; padding: 0; margin: 0; }
+  .runs li {
+    display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; gap: 12px;
+    padding: 12px 0; border-top: 1px solid var(--line); font-size: 14px;
+  }
+  .runs li:first-child { border-top: 0; padding-top: 0; }
+  .runs .date { color: var(--muted); font-family: var(--mono); font-size: 12.5px; padding-top: 2px; }
+  .runs .meta { color: var(--muted); font-size: 12.5px; }
+  .filelink { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: #000; text-decoration: none; border-bottom: 2px solid #000; padding-bottom: 1px; margin-top: 14px; }
+  .filelink:hover { opacity: .7; }
+
+  /* ---- settings ---- */
+  .settings-wrap { max-width: 720px; }
+  .about dl { margin: 0; }
+  .about-links { display: flex; flex-wrap: wrap; gap: 10px 20px; margin-top: 12px; }
+
+  /* ---- chat ---- */
+  .chat-shell { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; min-height: calc(100vh - 220px); }
+  .chat-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+  .chat-title { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 15px; }
+  .chat-note {
+    font-size: 12.5px; color: var(--muted); border: 1px solid var(--line);
+    background: var(--soft); border-radius: 10px; padding: 9px 13px; margin: 0 0 14px;
+  }
+  .chat-empty { text-align: center; padding: 46px 0 30px; }
+  .chat-empty h1 { font-size: clamp(28px, 5vw, 40px); }
+  .chat-empty .sub { margin: 12px auto 0; }
+  .chat-empty .chips { justify-content: center; margin-top: 22px; }
+  .chat-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; flex: 1 1 auto; }
+  .msg-row { display: flex; flex-direction: column; gap: 5px; max-width: 88%; }
+  .msg-row.user { align-self: flex-end; align-items: flex-end; }
+  .msg-row.assistant { align-self: flex-start; align-items: flex-start; }
+  .msg-who { font: 600 11px/1.2 var(--mono); letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); padding: 0 4px; }
+  .bubble { white-space: pre-wrap; word-break: break-word; padding: 11px 15px; border-radius: 14px; font-size: 14.5px; line-height: 1.55; }
+  .msg-row.user .bubble { background: #000; color: #fff; border-bottom-right-radius: 4px; }
+  .msg-row.assistant .bubble { background: var(--soft); color: #000; border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+  .msg-row.typing .bubble { color: var(--muted); font-style: italic; }
+  .chat-error { margin: 12px 0 0; font-size: 13px; color: var(--bad); background: var(--bad-soft); border: 1px solid #f3c9c4; border-radius: 10px; padding: 9px 12px; }
+  .composer {
+    position: sticky; bottom: 0; z-index: 5;
+    margin-top: 22px; padding: 10px 0 4px; background: #fff;
+    border-top: 1px solid var(--line);
+  }
+  .composer-inner {
+    display: flex; align-items: flex-end; gap: 8px;
+    border: 1px solid #bdbdbd; border-radius: 14px; padding: 8px 8px 8px 14px; background: #fff;
+  }
+  .composer-inner:focus-within { border-color: #000; box-shadow: 0 0 0 1px #000; }
+  .composer textarea {
+    border: 0; padding: 6px 0; resize: none; background: transparent; min-height: 24px;
+    max-height: 160px; line-height: 1.5; outline: none !important; box-shadow: none !important;
+  }
+  .composer .send { padding: 9px 16px; border-radius: 10px; }
+  .composer-hint { font-size: 12px; color: var(--muted); margin-top: 7px; text-align: center; }
+
+  /* ---- bottom tab bar (mobile) ---- */
+  .tabbar {
+    display: none; position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+    background: #ffffff;
+    border-top: 1px solid var(--line);
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+  }
+  .tabbar a {
+    flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 3px;
+    text-decoration: none; font-size: 11px; font-weight: 550; color: var(--muted);
+    padding: 6px 4px; border-radius: 8px;
+  }
+  .tabbar svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .tabbar a.active { color: #000; background: var(--soft); font-weight: 700; }
+
+  .boot { padding: 80px 24px; text-align: center; color: var(--muted); }
+  .boot.err { color: var(--bad); }
+
+  /* ---- responsive ---- */
+  @media (max-width: 960px) {
+    .grid6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 760px) {
+    body { padding-bottom: 66px; }
+    .topbar .topnav, .who { display: none; }
+    .bar { padding: 0 18px; height: 54px; }
+    main { padding: 24px 18px 40px; }
+    .tabbar { display: flex; }
+    .foot { padding-bottom: 22px; }
+    .grid6 { grid-template-columns: minmax(0, 1fr); }
+    .cols { grid-template-columns: minmax(0, 1fr); }
+    .grid2 { grid-template-columns: minmax(0, 1fr); }
+    .hero { margin: 4px 0 30px; }
+    .ideabar { flex-direction: column; }
+    .ideabar .btn { width: 100%; }
+    .kv { grid-template-columns: 116px minmax(0, 1fr); gap: 7px 12px; font-size: 13.5px; }
+    .agent-card { min-height: 0; }
+    .runs li { grid-template-columns: 88px minmax(0, 1fr); }
+    .runs li > .meta:last-child { grid-column: 2; }
+    .chat-shell { min-height: calc(100vh - 250px); }
+    .msg-row { max-width: 94%; }
+    .composer { bottom: 62px; padding-bottom: 10px; margin-left: -18px; margin-right: -18px; padding-left: 18px; padding-right: 18px; }
+    .composer-hint { display: none; }
+    .card { padding: 18px 18px; }
+    .page-head { align-items: flex-start; flex-direction: column; }
+    .chat-empty { padding: 26px 0 20px; }
   }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <h1>UniBot</h1>
-    <span class="tag">v0.1 · local only</span>
-  </header>
-  <p class="lede">One routine a day: research a niche, build a sellable file, and write the listing. It runs on this PC and stops when this window closes.</p>
+<a class="skip" href="#main">Skip to content</a>
 
-  <!-- ONBOARDING -->
-  <section id="onboarding" class="card hidden">
-    <h2>Set up once</h2>
-    <p class="hint" style="margin-top:0">Pick a free model source. Everything can be changed later.</p>
+<header class="topbar">
+  <div class="bar">
+    <a class="brand" href="#/chat" aria-label="UniBot home">
+      <span class="logo" aria-hidden="true">U</span><span>UniBot</span>
+    </a>
+    <nav class="topnav" aria-label="Main">
+      <a href="#/chat" data-nav="chat">Chat</a>
+      <a href="#/agents" data-nav="agents">Agents</a>
+      <a href="#/runs" data-nav="runs">Runs</a>
+      <a href="#/settings" data-nav="settings">Settings</a>
+    </nav>
+    <div class="who">by <a href="https://github.com/agra-aarav15" target="_blank" rel="noopener noreferrer">Aarav Agrawal</a></div>
+  </div>
+</header>
 
-    <form id="onboard-form">
-      <label for="source">1. Model source</label>
-      <select id="source" name="source">
-        <option value="ollama">Ollama on this PC (free, local)</option>
-        <option value="groq">Groq free-tier API key</option>
-        <option value="gemini">Google Gemini free-tier API key</option>
-        <option value="stub">Offline sample (no key, no download)</option>
-      </select>
-      <div class="hint" id="source-hint">Checking for Ollama…</div>
+<main id="main">
+  <div id="boot" class="boot">Loading UniBot…</div>
+  <div id="view"></div>
+</main>
 
-      <div id="key-box" class="hidden">
-        <label for="apiKey" id="key-label">API key</label>
-        <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key" />
-        <div class="hint" id="key-hint"></div>
-      </div>
+<footer class="foot" id="foot">
+  <div class="foot-in">
+    <span>UniBot · Made by <a href="https://github.com/agra-aarav15" target="_blank" rel="noopener noreferrer">Aarav Agrawal</a> · No login · Runs on this PC</span>
+    <span class="foot-links">
+      <a href="https://github.com/agra-aarav15" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://aarav.runs-on.dev" target="_blank" rel="noopener noreferrer">aarav.runs-on.dev</a>
+      <span class="mono">127.0.0.1:4317</span>
+    </span>
+  </div>
+</footer>
 
-      <label for="model">Model (optional)</label>
-      <input id="model" placeholder="Leave blank for the provider default" maxlength="120" />
-      <div class="hint" id="model-hint"></div>
-
-      <label for="niche">2. Niche</label>
-      <input id="niche" placeholder="e.g. freelance bookkeeping, Notion for students" />
-      <div class="hint">Leave blank and UniBot picks a new niche each day.</div>
-
-      <label for="payout">3. Payout destination (optional)</label>
-      <input id="payout" placeholder="e.g. Gumroad account under @yourname" />
-      <div class="hint">Just a note for your own reference. UniBot never logs in anywhere.</div>
-
-      <div class="row" style="margin-top:20px">
-        <button type="submit" id="onboard-submit">Start UniBot</button>
-        <span class="msg" id="onboard-msg"></span>
-      </div>
-    </form>
-  </section>
-
-  <!-- DASHBOARD -->
-  <section id="dashboard" class="hidden">
-    <!-- TEAM: one idea in, six agents out -->
-    <div class="card">
-      <h2>Your team</h2>
-      <form id="idea-form" class="idea-bar" autocomplete="off">
-        <label class="sr-only" for="idea-input">What do you want to build?</label>
-        <input id="idea-input" placeholder="Type your idea — e.g. a meal-prep planner for students" maxlength="400" />
-        <button type="submit" id="idea-submit">Build my team</button>
-      </form>
-      <div class="examples" id="idea-examples">
-        <button type="button" data-idea="a meal-prep planner for students">meal-prep planner for students</button>
-        <button type="button" data-idea="a weekly invoice routine for freelance designers">invoice routine for designers</button>
-        <button type="button" data-idea="an Etsy listing audit for printable sellers">Etsy listing audit</button>
-      </div>
-      <p class="hint" id="idea-msg" style="margin-bottom:0">Six agents share this idea. Each keeps its own task, status and output.</p>
-      <div class="team" id="team" aria-live="polite"></div>
-      <div id="agent-panel" class="panel hidden" role="region" aria-live="polite"></div>
-    </div>
-
-    <div class="card">
-      <div class="row spread">
-        <div>
-          <h2 style="margin-bottom:6px">Status</h2>
-          <div class="row">
-            <span class="pill" id="status-pill"><span class="dot"></span><span id="status-text">Ready</span></span>
-            <span class="tag" id="provider-text"></span>
-          </div>
-        </div>
-        <div class="row">
-          <button id="run-now">Run now</button>
-          <button class="ghost" id="settings-toggle">Settings</button>
-        </div>
-      </div>
-      <p class="hint" id="next-run" style="margin-bottom:0"></p>
-    </div>
-
-    <div class="card" id="today-card">
-      <h2>Today</h2>
-      <div id="today-body" class="empty">No run yet today. It will start on its own, or press <strong>Run now</strong>.</div>
-    </div>
-
-    <div class="card hidden" id="output-card">
-      <div class="row spread">
-        <h2 style="margin:0">Latest package</h2>
-        <span class="tag" id="output-dir"></span>
-      </div>
-      <dl class="kv" id="output-kv" style="margin-top:14px"></dl>
-      <p class="hint">Files are in the outbox folder. Upload the file, paste the listing, set the price.</p>
-      <h2 style="margin-top:18px">Listing</h2>
-      <pre class="listing" id="output-listing"></pre>
-    </div>
-
-    <div class="card">
-      <h2>Past runs</h2>
-      <ul class="runs" id="runs"></ul>
-    </div>
-
-    <div class="card hidden" id="settings-card">
-      <h2>Settings</h2>
-      <form id="settings-form">
-        <div class="grid2">
-          <div>
-            <label for="s-source">Model source</label>
-            <select id="s-source" name="source">
-              <option value="ollama">Ollama on this PC</option>
-              <option value="groq">Groq API key</option>
-              <option value="gemini">Gemini API key</option>
-              <option value="stub">Offline sample (no key)</option>
-            </select>
-          </div>
-          <div>
-            <label for="s-hour">Run each day at</label>
-            <select id="s-hour" name="hour"></select>
-          </div>
-        </div>
-        <div id="s-key-box" class="hidden">
-          <label for="s-apiKey">Replace API key</label>
-          <input id="s-apiKey" type="password" autocomplete="off" placeholder="Leave blank to keep the saved key" />
-          <div class="hint" id="s-key-hint"></div>
-        </div>
-        <label for="s-model">Model (optional)</label>
-        <input id="s-model" placeholder="Leave blank for the provider default" maxlength="120" />
-        <label for="s-niche">Niche</label>
-        <input id="s-niche" placeholder="Blank = you decide" />
-        <label for="s-payout">Payout destination</label>
-        <input id="s-payout" placeholder="Optional note" />
-        <div class="row" style="margin-top:18px">
-          <button type="submit">Save settings</button>
-          <span class="msg" id="settings-msg"></span>
-        </div>
-      </form>
-    </div>
-
-    <footer>
-      Local only: <code>127.0.0.1:4317</code>. Everything lives in the <code>data</code> folder beside UniBot. Delete the folder and nothing is left behind.
-    </footer>
-  </section>
-</div>
+<nav class="tabbar" id="tabbar" aria-label="Main mobile">
+  <a href="#/chat" data-nav="chat">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a9 9 0 0 1 9-9h1a8 8 0 0 1 8 8v1Z"/></svg>
+    <span>Chat</span>
+  </a>
+  <a href="#/agents" data-nav="agents">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+    <span>Agents</span>
+  </a>
+  <a href="#/runs" data-nav="runs">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+    <span>Runs</span>
+  </a>
+  <a href="#/settings" data-nav="settings">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.14.6.66 1.03 1.28 1.05H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg>
+    <span>Settings</span>
+  </a>
+</nav>
 
 <script>
 (function () {
-  const $ = (id) => document.getElementById(id);
-  let state = null;
-  let lastRunId = null;
-  let openAgentId = null;
-  let lastTeamSignature = '';
+  'use strict';
 
-  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const $ = (id) => document.getElementById(id);
+  const view = $('view');
+  const AGENT_IDS = ['research', 'coding', 'marketing', 'sales', 'operations', 'finance'];
+  const NEEDS_KEY = { groq: true, gemini: true };
+  const MODEL_HINTS = {
+    ollama: 'Leave blank to use the best installed Ollama model.',
+    groq: 'Leave blank for the free-tier default (llama-3.3-70b-versatile).',
+    gemini: 'Leave blank for the free-tier default (gemini-2.0-flash).',
+    stub: 'The offline sample has one fixed model; no setting needed.'
+  };
+  const SOURCE_LABEL = {
+    ollama: 'Ollama on this PC',
+    groq: 'Groq API',
+    gemini: 'Gemini API',
+    stub: 'Offline sample'
+  };
+  const SUGGESTIONS = [
+    'Give me three product ideas for busy students',
+    'Write a short first email to a bookkeeping client',
+    'What should my sales agent do first?'
+  ];
+
+  let state = null;
+  let route = parseHash();
+  let chat = [];
+  let chatLoaded = false;
+  let chatBusy = false;
+  let chatError = '';
+  let chatDraft = '';
+  let ideaDraft = '';
+  let ideaMessage = { text: '', cls: '' };
+  let ideaBusy = false;
+  let runBusy = false;
+  let settingsDirty = false;
+  let onboardingTouched = false;
+  let lastStateSig = '';
+  let lastListingRun = null;
+  let lastRenderedRoute = '';
+
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const money = (n) => (n == null ? '—' : '$' + Number(n).toFixed(2));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   async function api(path, opts) {
     const res = await fetch(path, Object.assign({ headers: { 'content-type': 'application/json' } }, opts));
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(body.error || res.statusText);
+    if (!res.ok) throw new Error(body.error || res.statusText || 'Request failed');
     return body;
   }
 
-  function fillHours(selected) {
-    const sel = $('s-hour');
-    if (sel.options.length) return;
-    for (let h = 0; h < 24; h += 1) {
-      const o = document.createElement('option');
-      o.value = String(h);
-      o.textContent = String(h).padStart(2, '0') + ':00';
-      sel.appendChild(o);
+  function parseHash() {
+    const raw = String(location.hash || '').replace(/^#\/?/, '');
+    const parts = raw.split('/').filter(Boolean);
+    if (parts[0] === 'agents') {
+      if (parts[1] && AGENT_IDS.indexOf(parts[1]) !== -1) return { page: 'agent', id: parts[1] };
+      return { page: 'agents', id: null };
     }
-    sel.value = String(selected ?? 9);
-  }
-
-  let onboardingTouched = false;
-
-  function applyOnboardingDetect(detect) {
-    const foundOllama = Boolean(detect && (detect.source === 'ollama' || detect.ollama));
-    $('source-hint').textContent = foundOllama
-      ? 'Ollama found on this PC. It is free and private, so it is the default.'
-      : 'Ollama not found. Pick the offline sample to try the whole team now, or paste a free key from Groq or Gemini.';
-    if (onboardingTouched) return;
-    if (foundOllama) {
-      $('source').value = 'ollama';
-      $('model').value = detect.model || '';
-    } else {
-      $('source').value = 'stub';
-      $('model').value = '';
-    }
-    syncKeyBox();
-  }
-
-  function showOnboarding(detect) {
-    $('onboarding').classList.remove('hidden');
-    $('dashboard').classList.add('hidden');
-    onboardingTouched = false;
-    applyOnboardingDetect(detect);
-    if (!detect) {
-      // The boot-time probe may still be running; ask once so a fast click still gets the real answer.
-      api('/api/detect')
-        .then((res) => {
-          if ($('onboarding').classList.contains('hidden')) return;
-          applyOnboardingDetect(res && res.auto ? res.auto : null);
-        })
-        .catch(() => {});
-    }
-  }
-
-  // Only the two API sources need a key. Ollama is local and the stub is offline.
-  const NEEDS_KEY = { groq: true, gemini: true };
-  const MODEL_HINTS = {
-    ollama: 'Leave blank to use the best installed Ollama model (detected on save).',
-    groq: 'Leave blank for the free-tier default (llama-3.3-70b-versatile).',
-    gemini: 'Leave blank for the free-tier default (gemini-2.0-flash).',
-    stub: 'The offline sample has one deterministic model; no setting needed.'
-  };
-
-  function syncKeyBox() {
-    const src = $('source').value;
-    $('key-box').classList.toggle('hidden', !NEEDS_KEY[src]);
-    $('key-label').textContent = src === 'groq' ? 'Groq API key' : 'Gemini API key';
-    $('key-hint').textContent =
-      src === 'groq'
-        ? 'Free key at console.groq.com/keys — stored only in .env beside UniBot.'
-        : 'Free key at aistudio.google.com/apikey — stored only in .env beside UniBot.';
-    $('model-hint').textContent = MODEL_HINTS[src] || '';
-  }
-
-  function syncSettingsKeyBox() {
-    const src = $('s-source').value;
-    $('s-key-box').classList.toggle('hidden', !NEEDS_KEY[src]);
-    const saved = state?.settings?.keysSaved || {};
-    if (NEEDS_KEY[src]) {
-      $('s-key-hint').textContent = saved[src]
-        ? 'A key is already saved in .env. Leave blank to keep it.'
-        : 'No key saved yet — paste one to use this source.';
-    }
-  }
-
-  async function load() {
-    state = await api('/api/state');
-    if (!state.onboardingComplete) {
-      showOnboarding(state.detect);
-      return;
-    }
-    $('onboarding').classList.add('hidden');
-    $('dashboard').classList.remove('hidden');
-    render(state);
-  }
-
-  function render(s) {
-    $('provider-text').textContent = s.provider ? s.provider.label : '';
-    $('next-run').textContent = s.nextRun || '';
-    fillHours(s.settings.hour);
-    $('s-source').value = s.settings.source || 'ollama';
-    $('s-model').value = s.settings.model || '';
-    $('s-niche').value = s.settings.niche || '';
-    $('s-payout').value = s.settings.payout || '';
-    syncSettingsKeyBox();
-    renderTeam(s.team);
-
-    const today = s.today;
-    const running = Boolean(s.running);
-    $('status-text').textContent = running ? 'Working' : today ? (today.status === 'failed' ? 'Last run failed' : 'Idle') : 'Waiting for first run';
-    $('status-pill').classList.toggle('bad', Boolean(today && today.status === 'failed') && !running);
-    $('run-now').disabled = running;
-
-    const todayBody = $('today-body');
-    if (!today) {
-      todayBody.className = 'empty';
-      todayBody.textContent = 'No run yet today. It will start on its own, or press Run now.';
-    } else {
-      todayBody.className = '';
-      todayBody.innerHTML =
-        '<dl class="kv">' +
-        '<dt>Status</dt><dd>' + esc(today.status) + (today.error ? ' — ' + esc(today.error) : '') + '</dd>' +
-        '<dt>Product</dt><dd>' + esc(today.title || '—') + '</dd>' +
-        '<dt>Niche</dt><dd>' + esc(today.niche || '—') + '</dd>' +
-        '</dl>';
-    }
-
-    const latest = s.latest;
-    const outCard = $('output-card');
-    if (latest && latest.outbox_dir) {
-      outCard.classList.remove('hidden');
-      $('output-dir').textContent = latest.outbox_dir;
-      $('output-kv').innerHTML =
-        '<dt>File</dt><dd>' + esc(latest.artifact) + '</dd>' +
-        '<dt>Price</dt><dd>' + money(latest.price_usd) + '</dd>' +
-        '<dt>Format</dt><dd>' + esc((latest.format || '').toUpperCase()) + '</dd>' +
-        '<dt>Made by</dt><dd>' + esc(latest.provider) + ' / ' + esc(latest.model || 'default') + '</dd>';
-      loadListing(latest.id);
-    } else {
-      outCard.classList.add('hidden');
-    }
-
-    const runs = $('runs');
-    if (!s.runs.length) {
-      runs.innerHTML = '<li class="empty">Nothing yet. Today will be the first.</li>';
-    } else {
-      runs.innerHTML = s.runs
-        .map(
-          (r) =>
-            '<li><span class="date">' + esc(r.run_date) + '</span>' +
-            '<span>' + esc(r.title || r.niche || 'Run') +
-            '<div class="meta">' + esc(r.status) + (r.error ? ' — ' + esc(r.error) : '') + '</div></span>' +
-            '<span class="meta">' + money(r.price_usd) + '</span></li>'
-        )
-        .join('');
-    }
-  }
-
-  // ---- team -----------------------------------------------------------------
-
-  function teamSignature(team) {
-    if (!team || !Array.isArray(team.agents)) return '';
-    return team.idea + '|' + team.agents.map((a) => a.status + ':' + (a.updatedAt || '')).join(',');
-  }
-
-  function iconFor(agent) {
-    const path = String(agent.icon || '').replace(/[^MmLlHhVvCcSsQqTtAaZz0-9 .,\-]/g, '');
-    return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + path + '"/></svg>';
+    if (parts[0] === 'runs') return { page: 'runs', id: null };
+    if (parts[0] === 'settings') return { page: 'settings', id: null };
+    return { page: 'chat', id: null };
   }
 
   function statusLabel(status) {
     return (
-      {
-        idle: 'Waiting',
-        queued: 'Queued',
-        running: 'Working',
-        done: 'Done',
-        failed: 'Failed',
-        'not-wired': 'Not wired'
-      }[status] || status
+      { idle: 'Waiting', queued: 'Queued', running: 'Working', done: 'Done', failed: 'Failed', 'not-wired': 'Not wired' }[status] || status
     );
   }
 
-  function renderTeam(team) {
-    const list = $('team');
-    if (!team || !Array.isArray(team.agents) || !team.agents.length) {
-      list.innerHTML = '';
+  function statusBadge(status) {
+    return '<span class="status" data-state="' + esc(status) + '"><span class="dot"></span>' + esc(statusLabel(status)) + '</span>';
+  }
+
+  function providerText(st) {
+    const src = st.settings.source || 'stub';
+    const base = SOURCE_LABEL[src] || src;
+    return base + (st.settings.model ? ' · ' + st.settings.model : '');
+  }
+
+  function iconFor(agent, big) {
+    const d = String((agent && agent.icon) || '').replace(/[^MmLlHhVvCcSsQqTtAaZz0-9 .,\-]/g, '');
+    return '<span class="agent-icon' + (big ? ' big' : '') + '" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="' + d + '"/></svg></span>';
+  }
+
+  function fillHours(select, selected) {
+    for (let h = 0; h < 24; h += 1) {
+      const o = document.createElement('option');
+      o.value = String(h);
+      o.textContent = String(h).padStart(2, '0') + ':00';
+      select.appendChild(o);
+    }
+    select.value = String(selected == null ? 9 : selected);
+  }
+
+  // ---- app shell -------------------------------------------------------------
+
+  function setChrome(page) {
+    document.querySelectorAll('[data-nav]').forEach((el) => {
+      const on = el.getAttribute('data-nav') === page;
+      el.classList.toggle('active', on);
+      if (on) el.setAttribute('aria-current', 'page');
+      else el.removeAttribute('aria-current');
+    });
+    $('tabbar').classList.toggle('hidden', !state || !state.onboardingComplete);
+    $('foot').classList.toggle('hidden', !state);
+    const titles = { chat: 'Chat', agents: 'Agents', agent: 'Agent', runs: 'Runs', settings: 'Settings' };
+    document.title = page === 'agent' && route.id
+      ? prettyAgentName(route.id) + ' · UniBot'
+      : (titles[page] || 'Chat') + ' · UniBot';
+  }
+
+  function prettyAgentName(id) {
+    const a = state && state.team && state.team.agents.find((x) => x.id === id);
+    return a ? a.name : 'Agent';
+  }
+
+  function stateSignature(s) {
+    if (!s) return '';
+    return JSON.stringify({
+      onboard: s.onboardingComplete,
+      running: s.running,
+      provider: s.provider,
+      nextRun: s.nextRun,
+      source: s.settings && s.settings.source,
+      keys: s.settings && s.settings.keysSaved,
+      team: s.team && { idea: s.team.idea, a: s.team.agents.map((a) => [a.status, a.updatedAt, a.updatedAt && a.output ? 1 : 0]) },
+      today: s.today && [s.today.id, s.today.status],
+      latest: s.latest && [s.latest.id, s.latest.title],
+      runs: s.runs ? s.runs.length : 0
+    });
+  }
+
+  async function load(force) {
+    const next = await api('/api/state');
+    const sig = stateSignature(next);
+    const changed = sig !== lastStateSig;
+    state = next;
+    lastStateSig = sig;
+    if (force || changed) render();
+  }
+
+  function render() {
+    if (!state) return;
+    $('boot').classList.add('hidden');
+    if (!state.onboardingComplete) {
+      setChrome('setup');
+      if (lastRenderedRoute !== 'setup') {
+        lastRenderedRoute = 'setup';
+        renderSetup(state.detect);
+      }
       return;
     }
-    if (team.idea && !$('idea-input').value) $('idea-input').value = team.idea;
-    const sig = teamSignature(team);
-    if (sig !== lastTeamSignature) {
-      lastTeamSignature = sig;
-      list.innerHTML = team.agents
-        .map(
-          (a) =>
-            '<button type="button" class="agent" data-agent="' + esc(a.id) + '" aria-expanded="' +
-            (openAgentId === a.id ? 'true' : 'false') + '">' +
-            '<span class="agent-top"><span class="agent-icon">' + iconFor(a) + '</span>' +
-            '<span class="agent-name">' + esc(a.name) + '</span></span>' +
-            '<span class="agent-role">' + esc(a.role) + '</span>' +
-            '<span class="badge" data-state="' + esc(a.status) + '"><span class="dot"></span>' +
-            esc(statusLabel(a.status)) + '</span>' +
-            '<span class="agent-meta">' + esc(agentMetaLine(a)) + '</span>' +
-            '</button>'
-        )
-        .join('');
+    setChrome(route.page === 'agent' ? 'agents' : route.page);
+    const key = route.page + ':' + (route.id || '');
+    lastRenderedRoute = key;
+    if (route.page === 'chat') renderChat();
+    else if (route.page === 'agents') renderAgents();
+    else if (route.page === 'agent') renderAgentDashboard(route.id);
+    else if (route.page === 'runs') renderRuns();
+    else if (route.page === 'settings') renderSettings();
+  }
+
+  function renderRoute() {
+    if (!state) return;
+    if (!state.onboardingComplete) { lastRenderedRoute = ''; render(); return; }
+    lastRenderedRoute = '';
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  // ---- setup (onboarding) ----------------------------------------------------
+
+  function applyOnboardingDetect(detect) {
+    const foundOllama = Boolean(detect && (detect.source === 'ollama' || detect.ollama));
+    const hint = $('ob-source-hint');
+    if (!hint) return;
+    hint.textContent = foundOllama
+      ? 'Ollama is running on this PC. It is free and private, so it is the default.'
+      : 'Ollama is not running here. Pick the offline sample to try everything now, or paste a free key for Groq or Gemini.';
+    if (onboardingTouched) return;
+    if (foundOllama) {
+      $('ob-source').value = 'ollama';
+      $('ob-model').value = detect.model || '';
+    } else {
+      $('ob-source').value = 'stub';
+      $('ob-model').value = '';
     }
-    if (openAgentId) {
-      const agent = team.agents.find((a) => a.id === openAgentId);
-      if (agent) renderPanel(agent, team);
+    syncObKeyBox();
+  }
+
+  function syncObKeyBox() {
+    const src = $('ob-source').value;
+    $('ob-key-box').classList.toggle('hidden', !NEEDS_KEY[src]);
+    $('ob-key-label').textContent = src === 'groq' ? 'Groq API key' : 'Gemini API key';
+    $('ob-key-hint').textContent = src === 'groq'
+      ? 'Free key at console.groq.com/keys. Stored only in .env beside UniBot.'
+      : 'Free key at aistudio.google.com/apikey. Stored only in .env beside UniBot.';
+    $('ob-model-hint').textContent = MODEL_HINTS[src] || '';
+  }
+
+  function renderSetup(detect) {
+    view.innerHTML =
+      '<div class="setup-wrap">' +
+      '<div class="setup-head">' +
+      '<p class="eyebrow">First run · no login</p>' +
+      '<h1>Set up UniBot</h1>' +
+      '<p class="sub">Pick where UniBot gets its answers. You can change this later in Settings. Nothing leaves this PC unless you add a key.</p>' +
+      '</div>' +
+      '<section class="card">' +
+      '<form id="ob-form" autocomplete="off">' +
+      '<div class="field"><label for="ob-source">1. Model source</label>' +
+      '<select id="ob-source">' +
+      '<option value="ollama">Ollama on this PC (free, local)</option>' +
+      '<option value="groq">Groq free-tier API key</option>' +
+      '<option value="gemini">Gemini free-tier API key</option>' +
+      '<option value="stub">Offline sample (no key, no download)</option>' +
+      '</select><div class="hint" id="ob-source-hint">Checking for Ollama…</div></div>' +
+      '<div id="ob-key-box" class="hidden">' +
+      '<label for="ob-apiKey" id="ob-key-label">API key</label>' +
+      '<input id="ob-apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key" />' +
+      '<div class="hint" id="ob-key-hint"></div>' +
+      '</div>' +
+      '<div class="field"><label for="ob-model">Model (optional)</label>' +
+      '<input id="ob-model" placeholder="Leave blank for the default" maxlength="120" />' +
+      '<div class="hint" id="ob-model-hint"></div></div>' +
+      '<div class="field"><label for="ob-niche">2. Niche (optional)</label>' +
+      '<input id="ob-niche" placeholder="e.g. freelance bookkeeping, study planners" />' +
+      '<div class="hint">Leave blank and UniBot picks a new niche each day.</div></div>' +
+      '<div class="field"><label for="ob-payout">3. Payout note (optional)</label>' +
+      '<input id="ob-payout" placeholder="e.g. store account under @yourname" />' +
+      '<div class="hint">A note for you only. UniBot never logs in anywhere.</div></div>' +
+      '<div class="row" style="margin-top:22px">' +
+      '<button type="submit" class="btn" id="ob-submit">Start UniBot</button>' +
+      '<span class="msg" id="ob-msg"></span>' +
+      '</div>' +
+      '</form>' +
+      '</section>' +
+      '</div>';
+
+    onboardingTouched = false;
+    $('ob-form').addEventListener('input', () => { onboardingTouched = true; });
+    $('ob-source').addEventListener('change', () => {
+      onboardingTouched = true;
+      $('ob-model').value = '';
+      syncObKeyBox();
+    });
+    $('ob-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = $('ob-msg');
+      msg.className = 'msg';
+      msg.textContent = 'Starting…';
+      $('ob-submit').disabled = true;
+      try {
+        await api('/api/onboard', {
+          method: 'POST',
+          body: JSON.stringify({
+            source: $('ob-source').value,
+            apiKey: $('ob-apiKey').value.trim(),
+            model: $('ob-model').value.trim(),
+            niche: $('ob-niche').value.trim(),
+            payout: $('ob-payout').value.trim()
+          })
+        });
+        lastRenderedRoute = '';
+        await load(true);
+      } catch (err) {
+        msg.className = 'msg err';
+        msg.textContent = err.message;
+        $('ob-submit').disabled = false;
+      }
+    });
+    applyOnboardingDetect(detect);
+    if (!detect) {
+      api('/api/detect').then((res) => {
+        if ($('ob-source')) applyOnboardingDetect(res && res.auto ? res.auto : null);
+      }).catch(() => {});
     }
   }
 
+  // ---- chat ------------------------------------------------------------------
+
+  async function loadChat() {
+    try {
+      const body = await api('/api/chat');
+      chat = Array.isArray(body.messages) ? body.messages : [];
+      chatLoaded = true;
+    } catch (err) {
+      chatError = 'Could not load chat: ' + err.message;
+    }
+  }
+
+  function renderChat() {
+    const src = state.settings.source || 'stub';
+    const providerLabel = providerText(state);
+    const offline = src === 'stub';
+    const rows = chat.map((m) =>
+      '<li class="msg-row ' + (m.role === 'assistant' ? 'assistant' : 'user') + '">' +
+      '<span class="msg-who">' + (m.role === 'assistant' ? 'UniBot' : 'You') + '</span>' +
+      '<div class="bubble">' + esc(m.content) + '</div>' +
+      '</li>'
+    ).join('');
+    const typing = chatBusy
+      ? '<li class="msg-row assistant typing"><span class="msg-who">UniBot</span><div class="bubble">Thinking…</div></li>'
+      : '';
+    const empty = !chat.length && !chatBusy;
+    const body = empty
+      ? '<div class="chat-empty">' +
+        '<p class="eyebrow">Private assistant · ' + esc(providerLabel) + '</p>' +
+        '<h1>How can I help?</h1>' +
+        '<p class="sub">Ask anything. UniBot answers on this PC when Ollama is on, or on the model source you picked. No account, no login, no cloud history.</p>' +
+        '<div class="chips">' + SUGGESTIONS.map((s) => '<button type="button" class="chip" data-suggest="' + esc(s) + '">' + esc(s) + '</button>').join('') + '</div>' +
+        '</div>'
+      : '<ul class="chat-log" id="chat-log" aria-live="polite">' + rows + typing + '</ul>';
+
+    view.innerHTML =
+      '<div class="chat-shell">' +
+      '<div class="chat-head">' +
+      '<div class="chat-title"><span class="status" data-state="done">Local</span><span class="muted" style="font-weight:500;font-size:12.5px">' + esc(providerLabel) + '</span></div>' +
+      '<button type="button" class="btn ghost sm" id="chat-clear"' + (chat.length ? '' : ' disabled') + '>Clear chat</button>' +
+      '</div>' +
+      (offline ? '<p class="chat-note">Offline sample is on. Replies are prewritten. Open <a href="#/settings" style="font-weight:600">Settings</a> and pick Ollama or add a key for real answers.</p>' : '') +
+      body +
+      (chatError ? '<p class="chat-error" role="alert">' + esc(chatError) + '</p>' : '') +
+      '<form class="composer" id="chat-form" autocomplete="off">' +
+      '<label class="sr-only" for="chat-input">Message UniBot</label>' +
+      '<div class="composer-inner">' +
+      '<textarea id="chat-input" rows="1" maxlength="4000" placeholder="Message UniBot…">' + esc(chatDraft) + '</textarea>' +
+      '<button type="submit" class="btn send" id="chat-send"' + (chatBusy ? ' disabled' : '') + '>Send</button>' +
+      '</div>' +
+      '<p class="composer-hint">Enter sends · Shift + Enter adds a new line · Saved on this PC</p>' +
+      '</form>' +
+      '</div>';
+
+    const input = $('chat-input');
+    const form = $('chat-form');
+    if (input) {
+      input.addEventListener('input', () => {
+        chatDraft = input.value;
+        input.style.height = 'auto';
+        input.style.height = Math.min(input.scrollHeight, 160) + 'px';
+      });
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          form.requestSubmit();
+        }
+      });
+    }
+    if (form) {
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        sendChat(chatDraft);
+      });
+    }
+    const clearBtn = $('chat-clear');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', async () => {
+        if (!chat.length) return;
+        clearBtn.disabled = true;
+        try {
+          await api('/api/chat/clear', { method: 'POST', body: '{}' });
+          chat = [];
+          chatError = '';
+          renderChat();
+        } catch (err) {
+          chatError = err.message;
+          renderChat();
+        }
+      });
+    }
+    const chips = view.querySelectorAll('[data-suggest]');
+    chips.forEach((chip) => {
+      chip.addEventListener('click', () => {
+        chatDraft = chip.getAttribute('data-suggest');
+        const el = $('chat-input');
+        if (el) {
+          el.value = chatDraft;
+          el.focus();
+          el.dispatchEvent(new Event('input'));
+        }
+      });
+    });
+    if (!empty) scrollChatBottom();
+  }
+
+  function scrollChatBottom() {
+    const log = $('chat-log');
+    if (log) log.lastElementChild.scrollIntoView({ block: 'nearest' });
+  }
+
+  async function sendChat(raw) {
+    const text = String(raw || '').trim();
+    if (!text || chatBusy) return;
+    chatBusy = true;
+    chatError = '';
+    chatDraft = '';
+    chat.push({ id: 'pending', role: 'user', content: text });
+    renderChat();
+    try {
+      const res = await api('/api/chat', { method: 'POST', body: JSON.stringify({ message: text }) });
+      chat = chat.filter((m) => m.id !== 'pending');
+      chat.push(res.user, res.reply);
+    } catch (err) {
+      chatError = err.message;
+      const saved = await api('/api/chat').catch(() => null);
+      if (saved && Array.isArray(saved.messages)) chat = saved.messages;
+      else chat = chat.filter((m) => m.id !== 'pending');
+    } finally {
+      chatBusy = false;
+      renderChat();
+    }
+  }
+
+  // ---- agents overview -------------------------------------------------------
+
   function agentMetaLine(agent) {
-    if (agent.status === 'not-wired') return 'Task set · nothing runs it yet';
     if (agent.status === 'done' && agent.output) {
-      if (agent.output.artifact) return agent.output.artifact;
-      if (agent.output.title) return agent.output.title;
-      if (agent.output.niche) return agent.output.niche;
-      if (agent.output.leadCount != null) return agent.output.leadCount + ' lead draft(s)';
-      if (agent.output.invoiceCount != null) return agent.output.invoiceCount + ' invoice(s) · ' + money(agent.output.netPaidUsd || 0) + ' net';
-      if (agent.output.queuedJobs != null) return agent.output.queuedJobs + ' job(s) in the queue';
+      const o = agent.output;
+      if (o.artifact) return o.artifact;
+      if (o.title) return o.title;
+      if (o.niche) return o.niche;
+      if (o.leadCount != null) return o.leadCount + ' lead draft(s)';
+      if (o.invoiceCount != null) return o.invoiceCount + ' invoice(s) · ' + money(o.netPaidUsd || 0) + ' net';
+      if (o.queuedJobs != null) return o.queuedJobs + ' job(s) in the queue';
     }
     if (agent.status === 'running') return 'Working now…';
+    if (agent.status === 'queued') return 'In line…';
     if (agent.error) return agent.error;
-    return 'Task set · ' + (agent.engine === 'wired' ? 'runs on the engine' : 'not wired');
+    return 'Waiting for an idea';
   }
+
+  function renderAgents() {
+    const team = state.team || { agents: [], idea: '' };
+    if (team.idea && !ideaDraft) ideaDraft = team.idea;
+    const cards = team.agents.map((a) =>
+      '<a class="agent-card" href="#/agents/' + esc(a.id) + '" data-agent-card="' + esc(a.id) + '">' +
+      '<span class="agent-top">' + iconFor(a) + '<span class="agent-name">' + esc(a.name) + '</span></span>' +
+      '<span class="agent-role">' + esc(a.role) + '</span>' +
+      '<span>' + statusBadge(a.status) + '</span>' +
+      '<span class="agent-foot"><span class="agent-meta">' + esc(agentMetaLine(a)) + '</span><span class="open-link">Open →</span></span>' +
+      '</a>'
+    ).join('');
+
+    view.innerHTML =
+      '<section class="hero">' +
+      '<p class="eyebrow">One idea in · six agents out</p>' +
+      '<h1>What should your team build?</h1>' +
+      '<p class="sub">Type one idea. Six agents share it: research, coding, marketing, sales, operations and finance. Each one has its own task, status and dashboard. No login. Free. Runs on this PC.</p>' +
+      '<form id="idea-form" class="ideabar" autocomplete="off">' +
+      '<label class="sr-only" for="idea-input">Your idea</label>' +
+      '<input id="idea-input" placeholder="e.g. a meal-prep planner for students" maxlength="400" value="' + esc(ideaDraft) + '" />' +
+      '<button type="submit" class="btn" id="idea-submit"' + (ideaBusy ? ' disabled' : '') + '>' + (ideaBusy ? 'Starting…' : 'Build my team') + '</button>' +
+      '</form>' +
+      '<div class="chips">' +
+      '<button type="button" class="chip" data-idea="a meal-prep planner for students">meal-prep planner for students</button>' +
+      '<button type="button" class="chip" data-idea="a weekly invoice routine for freelance designers">invoice routine for designers</button>' +
+      '<button type="button" class="chip" data-idea="an online shop listing audit for printable sellers">shop listing audit</button>' +
+      '</div>' +
+      '<p class="msg ' + esc(ideaMessage.cls) + '" id="idea-msg">' + esc(ideaMessage.text) + '</p>' +
+      '</section>' +
+      '<div class="sectionhead">' +
+      '<h2>Your six agents</h2>' +
+      '<span class="muted mono" id="team-idea">' + (team.idea ? 'Idea: ' + esc(team.idea) : 'No idea yet') + '</span>' +
+      '</div>' +
+      '<div class="grid6" id="team">' + cards + '</div>';
+
+    const form = $('idea-form');
+    const input = $('idea-input');
+    input.addEventListener('input', () => { ideaDraft = input.value; });
+    view.querySelectorAll('[data-idea]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        ideaDraft = chip.getAttribute('data-idea');
+        input.value = ideaDraft;
+        input.focus();
+      });
+    });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const idea = ideaDraft.trim();
+      if (idea.length < 3) {
+        ideaMessage = { text: 'Type an idea first. A few words is enough.', cls: 'err' };
+        renderAgents();
+        return;
+      }
+      ideaBusy = true;
+      ideaMessage = { text: 'Handing the idea to the team…', cls: '' };
+      renderAgents();
+      try {
+        await api('/api/team/start', { method: 'POST', body: JSON.stringify({ idea }) });
+        ideaMessage = { text: 'Team started. All six agents run on the same engine.', cls: 'ok' };
+        ideaBusy = false;
+        await load(true);
+        kickPoll();
+      } catch (err) {
+        ideaMessage = { text: err.message, cls: 'err' };
+        ideaBusy = false;
+        renderAgents();
+      }
+    });
+  }
+
+  // ---- single agent dashboard ------------------------------------------------
 
   function outputBody(agent) {
     const out = agent.output || {};
-    if (agent.status === 'not-wired') {
-      return '<p class="hint" style="margin:6px 0 0">' + esc(out.note || 'Nothing runs this agent yet.') + '</p>';
-    }
     if (!agent.output) {
-      return '<p class="hint" style="margin:6px 0 0">No output yet. Start a team to run this agent.</p>';
+      return '<p class="empty">No output yet. Start a team with an idea and this dashboard fills in when the agent finishes.</p>';
     }
     if (agent.id === 'research') {
       return (
-        '<dl class="kv" style="margin-top:12px">' +
+        '<dl class="kv">' +
         '<dt>Niche</dt><dd>' + esc(out.niche) + '</dd>' +
         '<dt>Buyer</dt><dd>' + esc(out.buyer) + '</dd>' +
         '<dt>Pain</dt><dd>' + esc(out.painPoint) + '</dd>' +
         '<dt>Angle</dt><dd>' + esc(out.angle) + '</dd>' +
-        '<dt>Format &amp; price</dt><dd>' + esc(String(out.format || '').toUpperCase()) + ' · ' + money(out.priceUsd) + '</dd>' +
+        '<dt>Format and price</dt><dd>' + esc(String(out.format || '').toUpperCase()) + ' · ' + money(out.priceUsd) + '</dd>' +
         '</dl>' +
         (Array.isArray(out.outline) && out.outline.length
-          ? '<div class="taskbox"><b>Outline this team will build</b><ol class="outline">' +
-            out.outline.map((h) => '<li>' + esc(h) + '</li>').join('') + '</ol></div>'
+          ? '<div class="box"><b>Outline this team will build</b><ol class="outline">' + out.outline.map((h) => '<li>' + esc(h) + '</li>').join('') + '</ol></div>'
           : '')
       );
     }
     if (agent.id === 'coding') {
-      const file = out.artifact
-        ? '<div class="dl" style="margin-top:12px"><a href="/files/' + encodeURI(out.artifact) + '">Download ' + esc(out.artifact) + '</a></div>'
-        : '';
       return (
-        '<dl class="kv" style="margin-top:12px">' +
+        '<dl class="kv">' +
         '<dt>Product</dt><dd>' + esc(out.title || '—') + '</dd>' +
         '<dt>Format</dt><dd>' + esc(String(out.format || '').toUpperCase()) + '</dd>' +
         '<dt>Folder</dt><dd>' + esc(out.outboxDir || '—') + '</dd>' +
-        '</dl>' + file +
+        '</dl>' +
+        (out.artifact ? '<a class="filelink" href="/files/' + encodeURI(out.artifact) + '">Download ' + esc(out.artifact) + '</a>' : '') +
         (Array.isArray(out.sections) && out.sections.length
-          ? '<div class="taskbox"><b>Sections built</b><ul class="outline">' +
-            out.sections.map((h) => '<li>' + esc(h) + '</li>').join('') + '</ul></div>'
-          : out.pendingFile
-            ? '<p class="hint" style="margin-top:10px">Text is ready; the file is written at the end of the run.</p>'
-            : '')
+          ? '<div class="box"><b>Sections built</b><ul class="outline">' + out.sections.map((h) => '<li>' + esc(h) + '</li>').join('') + '</ul></div>'
+          : out.pendingFile ? '<p class="hint">Text is ready. The file is written at the end of the run.</p>' : '')
       );
     }
     if (agent.id === 'marketing') {
       return (
-        '<dl class="kv" style="margin-top:12px">' +
+        '<dl class="kv">' +
         '<dt>Title</dt><dd>' + esc(out.title || '—') + '</dd>' +
         '<dt>Price</dt><dd>' + money(out.priceUsd) + '</dd>' +
         '</dl>' +
-        (out.tags && out.tags.length
-          ? '<div class="taskbox"><b>Tags</b><div class="taglist">' +
-            out.tags.map((t) => '<span>' + esc(t) + '</span>').join('') + '</div></div>'
-          : '') +
-        (out.description
-          ? '<div class="taskbox"><b>Listing description</b>' + esc(out.description) + '</div>'
-          : '')
+        (out.tags && out.tags.length ? '<div class="box"><b>Tags</b><div class="taglist">' + out.tags.map((t) => '<span>' + esc(t) + '</span>').join('') + '</div></div>' : '') +
+        (out.description ? '<div class="box"><b>Listing description</b><div style="white-space:pre-wrap">' + esc(out.description) + '</div></div>' : '')
       );
     }
     if (agent.id === 'sales') {
       const drafts = Array.isArray(out.drafts) ? out.drafts : [];
       return (
-        '<dl class="kv" style="margin-top:12px">' +
-        '<dt>Leads</dt><dd>' + esc(out.leadCount ?? drafts.length) + ' from data/' + esc(out.leadsFile || 'leads.csv') +
+        '<dl class="kv">' +
+        '<dt>Leads</dt><dd>' + esc(out.leadCount != null ? out.leadCount : drafts.length) + ' from data/' + esc(out.leadsFile || 'leads.csv') +
         (Array.isArray(out.skippedLeads) && out.skippedLeads.length ? ' (' + esc(out.skippedLeads.length) + ' skipped)' : '') + '</dd>' +
         '<dt>Channel</dt><dd>' + esc(out.channel || '—') + '</dd>' +
         '<dt>Who</dt><dd>' + esc(out.targetBuyer || '—') + '</dd>' +
         '<dt>Subject</dt><dd>' + esc(out.subject || '—') + '</dd>' +
         '</dl>' +
-        (out.message
-          ? '<div class="taskbox"><b>Base message</b>' + esc(out.message) + '</div>'
-          : '') +
+        (out.message ? '<div class="box"><b>Base message</b><div style="white-space:pre-wrap">' + esc(out.message) + '</div></div>' : '') +
         (drafts.length
-          ? '<div class="taskbox"><b>Per-lead drafts</b><ul class="outline">' +
+          ? '<div class="box"><b>Per-lead drafts</b><ul class="outline">' +
             drafts.map((d) => '<li>' + esc(d.name || d.contact || d.leadId) + (d.contact ? ' · ' + esc(d.contact) : '') + (d.subject ? ' — ' + esc(d.subject) : '') + '</li>').join('') +
             '</ul></div>'
           : '') +
         (Array.isArray(out.followUps) && out.followUps.length
-          ? '<div class="taskbox"><b>Follow-ups</b><ul class="outline">' +
+          ? '<div class="box"><b>Follow-ups</b><ul class="outline">' +
             out.followUps.map((f) => '<li>Day ' + esc(f.day) + ': ' + esc(f.message) + '</li>').join('') +
             '</ul></div>'
           : '') +
-        '<p class="hint" style="margin-top:10px">Written to <code>outreach.md</code> and <code>outreach.csv</code> in the run folder. UniBot never sends these — you copy, edit and send them yourself.</p>'
+        '<p class="hint">Written to outreach.md and outreach.csv in the run folder. UniBot never sends these. You copy, edit and send them yourself.</p>'
       );
     }
     if (agent.id === 'finance') {
       const hasInvoices = Number(out.invoiceCount) > 0;
       return (
-        '<dl class="kv" style="margin-top:12px">' +
+        '<dl class="kv">' +
         '<dt>Recommended price</dt><dd>' + money(out.priceUsd) + '</dd>' +
         '<dt>You keep</dt><dd>' + money(out.marginUsd) + ' per sale (' + esc(out.marginPct) + '%)</dd>' +
         '<dt>Break-even</dt><dd>' + (out.breakEvenUnits == null ? '—' : esc(out.breakEvenUnits) + ' sale(s)') + '</dd>' +
@@ -686,204 +990,352 @@
         (hasInvoices
           ? esc(out.paidCount) + ' paid · ' + esc(out.unitsPaid) + ' unit(s) · ' + money(out.grossPaidUsd) + ' gross · ' + money(out.netPaidUsd) + ' net' +
             (Number(out.pendingCount) > 0 ? ' · ' + esc(out.pendingCount) + ' pending (' + money(out.netPendingUsd) + ')' : '')
-          : 'None recorded yet — add rows to <code>data/invoices.csv</code>') +
+          : 'None recorded yet. Add rows to data/invoices.csv') +
         '</dd>' +
         '<dt>Forecast</dt><dd>' + esc(out.forecastUnits) + ' copies over ' + esc(out.horizonMonths) + ' months (' + money(out.forecastNetUsd) + ' net)</dd>' +
         '</dl>' +
-        '<p class="hint" style="margin-top:10px">Fee, margin and invoice totals are exact for the listed assumptions and ledger. ' +
-        esc(out.salesSource || 'No seller account connected, so demand is a forecast.') + '</p>' +
-        '<p class="hint">Written to <code>pricing.csv</code>, <code>invoices.csv</code>, <code>totals.csv</code>, <code>forecast.csv</code> and <code>finance.md</code>.</p>'
+        '<p class="hint">Fee, margin and invoice totals are exact for the listed assumptions and ledger. ' + esc(out.salesSource || 'No seller account connected, so demand is a forecast.') + '</p>' +
+        '<p class="hint">Written to pricing.csv, invoices.csv, totals.csv, forecast.csv and finance.md.</p>'
       );
     }
     if (agent.id === 'operations') {
       return (
-        '<dl class="kv" style="margin-top:12px">' +
-        '<dt>Queue</dt><dd>' + esc(out.queuedJobs ?? '—') + ' job(s) waiting or running</dd>' +
-        '<dt>Runs recorded</dt><dd>' + esc(out.totalRuns ?? '—') + '</dd>' +
-        '<dt>Last run</dt><dd>' + esc(out.lastRunAt || '—') + '</dd>' +
+        '<dl class="kv">' +
+        '<dt>Queue</dt><dd>' + esc(out.queuedJobs != null ? out.queuedJobs : '—') + ' job(s) waiting or running</dd>' +
+        '<dt>Runs recorded</dt><dd>' + esc(out.totalRuns != null ? out.totalRuns : '—') + '</dd>' +
+        '<dt>Last run</dt><dd>' + esc(out.lastRunAt ? new Date(out.lastRunAt).toLocaleString() : '—') + '</dd>' +
         '<dt>Schedule</dt><dd>' + (out.scheduleHour == null ? '—' : String(out.scheduleHour).padStart(2, '0') + ':00 each day') + '</dd>' +
         '</dl>' +
-        '<p class="hint" style="margin-top:10px">This is the durable queue. It retries failures and recovers jobs after a crash.</p>'
+        '<p class="hint">This is the durable job queue. It retries failures and recovers jobs after a crash.</p>'
       );
     }
-    return '<pre class="listing" style="margin-top:12px">' + esc(JSON.stringify(out, null, 2)) + '</pre>';
+    return '<pre class="listing">' + esc(JSON.stringify(out, null, 2)) + '</pre>';
   }
 
-  function renderPanel(agent, team) {
-    const panel = $('agent-panel');
-    panel.className = 'panel';
-    panel.dataset.state = agent.status;
-    panel.innerHTML =
-      '<div class="panel-head">' +
-      '<div><h3>' + esc(agent.name) + '</h3>' +
-      '<div class="hint">' + esc(agent.role) + ' · idea: ' + esc(team.idea || '—') + '</div></div>' +
-      '<div class="row" style="gap:8px">' +
-      '<span class="badge" data-state="' + esc(agent.status) + '"><span class="dot"></span>' + esc(statusLabel(agent.status)) + '</span>' +
-      '<button type="button" class="close" id="panel-close">Close</button></div></div>' +
-      '<div class="taskbox"><b>Task</b>' + esc(agent.task || '—') + '</div>' +
-      '<h2 style="margin-top:18px">Output</h2>' +
-      outputBody(agent) +
-      '<div class="flag"><b>' + (agent.engine === 'wired' ? 'Wired to the engine.' : 'Not wired yet.') + '</b> ' +
-      esc(agent.engineNote || '') + '</div>' +
-      (agent.error ? '<p class="msg err">' + esc(agent.error) + '</p>' : '');
-    $('panel-close').addEventListener('click', closePanel);
-  }
-
-  function openPanel(id) {
-    openAgentId = id;
-    if (state && state.team) renderTeam(state.team);
-    document.querySelectorAll('.agent').forEach((el) => {
-      el.setAttribute('aria-expanded', el.dataset.agent === id ? 'true' : 'false');
-    });
-    $('agent-panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }
-
-  function closePanel() {
-    openAgentId = null;
-    $('agent-panel').className = 'panel hidden';
-    $('agent-panel').innerHTML = '';
-    document.querySelectorAll('.agent').forEach((el) => el.setAttribute('aria-expanded', 'false'));
-  }
-
-  async function loadListing(runId) {
-    if (runId === lastRunId) return;
-    lastRunId = runId;
-    try {
-      const body = await api('/api/listing?run=' + encodeURIComponent(runId));
-      $('output-listing').textContent = body.markdown || '(listing file missing)';
-    } catch (err) {
-      $('output-listing').textContent = 'Could not read listing: ' + err.message;
-    }
-  }
-
-  $('onboard-form').addEventListener('input', () => {
-    onboardingTouched = true;
-  });
-  $('source').addEventListener('change', () => {
-    onboardingTouched = true;
-    $('model').value = '';
-    syncKeyBox();
-  });
-  $('s-source').addEventListener('change', () => {
-    $('s-model').value = '';
-    syncSettingsKeyBox();
-  });
-
-  $('onboard-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const msg = $('onboard-msg');
-    msg.className = 'msg';
-    msg.textContent = 'Starting…';
-    $('onboard-submit').disabled = true;
-    try {
-      const source = $('source').value;
-      await api('/api/onboard', {
-        method: 'POST',
-        body: JSON.stringify({
-          source,
-          apiKey: $('apiKey').value.trim(),
-          model: $('model').value.trim(),
-          niche: $('niche').value.trim(),
-          payout: $('payout').value.trim()
-        })
-      });
-      await load();
-    } catch (err) {
-      msg.className = 'msg err';
-      msg.textContent = err.message;
-      $('onboard-submit').disabled = false;
-    }
-  });
-
-  $('run-now').addEventListener('click', async () => {
-    $('run-now').disabled = true;
-    $('status-text').textContent = 'Working';
-    try {
-      await api('/api/run-now', { method: 'POST', body: '{}' });
-      await load();
-    } catch (err) {
-      $('status-text').textContent = 'Error: ' + err.message;
-    } finally {
-      $('run-now').disabled = false;
-    }
-  });
-
-  $('settings-toggle').addEventListener('click', () => {
-    $('settings-card').classList.toggle('hidden');
-  });
-
-  // ---- team events ---------------------------------------------------------
-  $('team').addEventListener('click', (e) => {
-    const card = e.target.closest('[data-agent]');
-    if (!card) return;
-    const id = card.dataset.agent;
-    if (openAgentId === id) closePanel();
-    else openPanel(id);
-  });
-
-  $('idea-examples').addEventListener('click', (e) => {
-    const chip = e.target.closest('[data-idea]');
-    if (!chip) return;
-    $('idea-input').value = chip.dataset.idea;
-    $('idea-input').focus();
-  });
-
-  $('idea-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const msg = $('idea-msg');
-    const idea = $('idea-input').value.trim();
-    if (idea.length < 3) {
-      msg.className = 'msg err';
-      msg.textContent = 'Type an idea first — a few words is enough.';
+  function renderAgentDashboard(id) {
+    const team = state.team || { agents: [], idea: '' };
+    const agent = team.agents.find((a) => a.id === id);
+    if (!agent) {
+      location.hash = '#/agents';
       return;
     }
-    $('idea-submit').disabled = true;
-    msg.className = 'msg';
-    msg.textContent = 'Handing the idea to the team…';
+    const tabs = team.agents.map((a) =>
+      '<a href="#/agents/' + esc(a.id) + '"' + (a.id === id ? ' class="active" aria-current="page"' : '') + '>' + esc(a.name) + '</a>'
+    ).join('');
+    const updated = agent.updatedAt ? new Date(agent.updatedAt).toLocaleString() : '—';
+
+    view.innerHTML =
+      '<a class="back" href="#/agents">← All agents</a>' +
+      '<div class="agent-head">' +
+      iconFor(agent, true) +
+      '<div class="titles"><p class="eyebrow" style="margin-bottom:6px">Agent dashboard</p><h1>' + esc(agent.name) + '</h1><p class="sub">' + esc(agent.role) + '</p></div>' +
+      statusBadge(agent.status) +
+      '</div>' +
+      '<nav class="agent-tabs" aria-label="Agents">' + tabs + '</nav>' +
+      '<div class="cols">' +
+      '<section class="card"><h2>Task</h2><p style="margin:0;font-size:14px">' + esc(agent.task || '—') + '</p></section>' +
+      '<section class="card"><h2>Details</h2>' +
+      '<dl class="kv">' +
+      '<dt>Shared idea</dt><dd>' + esc(team.idea || 'No idea yet') + '</dd>' +
+      '<dt>Status</dt><dd>' + esc(statusLabel(agent.status)) + '</dd>' +
+      '<dt>Updated</dt><dd>' + esc(updated) + '</dd>' +
+      '<dt>Engine</dt><dd>' + (agent.engine === 'wired' ? 'Wired to the real engine' : 'Not wired yet') + '</dd>' +
+      '</dl></section>' +
+      '</div>' +
+      '<section class="card">' +
+      '<div class="row spread"><h2 style="margin:0">Output</h2>' + (agent.id === 'operations' ? '<a class="btn ghost sm" href="#/runs">Open Runs</a>' : '') + '</div>' +
+      '<div class="pull">' + outputBody(agent) + '</div>' +
+      (agent.error ? '<p class="msg err">' + esc(agent.error) + '</p>' : '') +
+      '<p class="hint" style="margin-top:16px">' + esc(agent.engineNote || '') + '</p>' +
+      (agent.status === 'idle' || agent.status === 'failed'
+        ? '<div class="cta-row"><a class="btn" href="#/agents">Start a team</a></div>'
+        : '') +
+      '</section>';
+
+    const tabsEl = view.querySelector('.agent-tabs');
+    const activeTab = tabsEl && tabsEl.querySelector('a.active');
+    if (tabsEl && activeTab) {
+      tabsEl.scrollLeft = Math.max(0, activeTab.offsetLeft - tabsEl.clientWidth / 2 + activeTab.offsetWidth / 2);
+    }
+  }
+
+  // ---- runs ------------------------------------------------------------------
+
+  async function loadListing(runId) {
+    if (runId === lastListingRun) return;
+    lastListingRun = runId;
     try {
-      await api('/api/team/start', { method: 'POST', body: JSON.stringify({ idea }) });
-      msg.className = 'msg ok';
-      msg.textContent = 'Team started. All six agents run on the same engine.';
-      await load();
+      const body = await api('/api/listing?run=' + encodeURIComponent(runId));
+      const el = $('output-listing');
+      if (el) el.textContent = body.markdown || '(listing file missing)';
     } catch (err) {
-      msg.className = 'msg err';
-      msg.textContent = err.message;
-    } finally {
-      $('idea-submit').disabled = false;
+      const el = $('output-listing');
+      if (el) el.textContent = 'Could not read listing: ' + err.message;
+    }
+  }
+
+  function renderRuns() {
+    const s = state;
+    const today = s.today;
+    const latest = s.latest;
+    const running = Boolean(s.running) || runBusy;
+
+    const todayBody = !today
+      ? '<p class="empty">No run yet today. It starts on its own at the set hour, or press Run now.</p>'
+      : '<dl class="kv">' +
+        '<dt>Status</dt><dd>' + esc(statusLabel(today.status)) + (today.error ? ' — ' + esc(today.error) : '') + '</dd>' +
+        '<dt>Product</dt><dd>' + esc(today.title || '—') + '</dd>' +
+        '<dt>Niche</dt><dd>' + esc(today.niche || '—') + '</dd>' +
+        '</dl>';
+
+    const latestCard = latest && latest.outbox_dir
+      ? '<section class="card" id="output-card">' +
+        '<div class="row spread"><h2 style="margin:0">Latest package</h2><span class="muted mono">' + esc(latest.outbox_dir) + '</span></div>' +
+        '<dl class="kv" style="margin-top:14px">' +
+        '<dt>File</dt><dd>' + esc(latest.artifact) + '</dd>' +
+        '<dt>Price</dt><dd>' + money(latest.price_usd) + '</dd>' +
+        '<dt>Format</dt><dd>' + esc(String(latest.format || '').toUpperCase()) + '</dd>' +
+        '<dt>Made with</dt><dd>' + esc(SOURCE_LABEL[latest.provider] || latest.provider) + (latest.model ? ' · ' + esc(latest.model) : '') + '</dd>' +
+        '</dl>' +
+        (latest.artifact ? '<a class="filelink" href="/files/' + encodeURI(latest.artifact) + '">Download ' + esc(latest.artifact) + '</a>' : '') +
+        '<h2 style="margin-top:22px">Listing</h2>' +
+        '<pre class="listing" id="output-listing">Loading listing…</pre>' +
+        '<p class="hint">Files are in the outbox folder. Upload the file, paste the listing, set the price.</p>' +
+        '</section>'
+      : '';
+
+    const runs = !s.runs.length
+      ? '<li class="empty">Nothing yet. Today will be the first.</li>'
+      : s.runs.map((r) =>
+          '<li><span class="date">' + esc(r.run_date) + '</span>' +
+          '<span>' + esc(r.title || r.niche || 'Run') +
+          '<div class="meta">' + esc(statusLabel(r.status) || r.status) + (r.error ? ' — ' + esc(r.error) : '') + '</div></span>' +
+          '<span class="meta">' + money(r.price_usd) + '</span></li>'
+        ).join('');
+
+    view.innerHTML =
+      '<div class="page-head">' +
+      '<div><p class="eyebrow">Daily routine</p><h1>Runs</h1><p class="sub">' + esc(s.nextRun || '') + ' · ' + esc(SOURCE_LABEL[s.settings.source] || s.settings.source || '') + '</p></div>' +
+      '<button type="button" class="btn" id="run-now"' + (running ? ' disabled' : '') + '>' + (running ? 'Working…' : 'Run now') + '</button>' +
+      '</div>' +
+      '<section class="card"><h2>Today</h2>' + todayBody + '</section>' +
+      latestCard +
+      '<section class="card" style="margin-top:16px"><h2>Past runs</h2><ul class="runs">' + runs + '</ul></section>';
+
+    const runBtn = $('run-now');
+    runBtn.addEventListener('click', runNow);
+    if (latest && latest.outbox_dir && latest.id) loadListing(latest.id);
+  }
+
+  async function runNow() {
+    if (runBusy) return;
+    runBusy = true;
+    lastListingRun = null;
+    renderRuns();
+    try {
+      await api('/api/run-now', { method: 'POST', body: '{}' });
+      for (let i = 0; i < 40; i += 1) {
+        await sleep(300);
+        const next = await api('/api/state');
+        state = next;
+        if (!next.running) break;
+      }
+    } catch (err) {
+      runBusy = false;
+      renderRuns();
+      const m = document.createElement('p');
+      m.className = 'msg err';
+      m.textContent = err.message;
+      view.prepend(m);
+      return;
+    }
+    runBusy = false;
+    lastStateSig = '';
+    await load(true);
+  }
+
+  // ---- settings --------------------------------------------------------------
+
+  function syncSettingsKeyBox() {
+    const src = $('s-source').value;
+    $('s-key-box').classList.toggle('hidden', !NEEDS_KEY[src]);
+    const saved = (state && state.settings && state.settings.keysSaved) || {};
+    if (NEEDS_KEY[src]) {
+      $('s-key-hint').textContent = saved[src]
+        ? 'A key is already saved in .env. Leave blank to keep it.'
+        : 'No key saved yet. Paste one to use this source.';
+    }
+  }
+
+  function renderSettings() {
+    const st = state.settings;
+    const providerLabel = providerText(state);
+    view.innerHTML =
+      '<div class="settings-wrap">' +
+      '<div class="page-head"><div><p class="eyebrow">Control room</p><h1>Settings</h1><p class="sub">Change the model source, daily schedule and defaults. Changes save to this PC only.</p></div></div>' +
+      '<section class="card">' +
+      '<form id="settings-form" autocomplete="off">' +
+      '<div class="grid2">' +
+      '<div class="field"><label for="s-source">Model source</label>' +
+      '<select id="s-source">' +
+      '<option value="ollama">Ollama on this PC (free, local)</option>' +
+      '<option value="groq">Groq API key</option>' +
+      '<option value="gemini">Gemini API key</option>' +
+      '<option value="stub">Offline sample (no key)</option>' +
+      '</select></div>' +
+      '<div class="field"><label for="s-hour">Run each day at</label><select id="s-hour"></select></div>' +
+      '</div>' +
+      '<div id="s-key-box" class="hidden">' +
+      '<label for="s-apiKey">Replace API key</label>' +
+      '<input id="s-apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Leave blank to keep the saved key" />' +
+      '<div class="hint" id="s-key-hint"></div>' +
+      '</div>' +
+      '<div class="field"><label for="s-model">Model (optional)</label>' +
+      '<input id="s-model" placeholder="Leave blank for the provider default" maxlength="120" /></div>' +
+      '<div class="field"><label for="s-niche">Niche</label>' +
+      '<input id="s-niche" placeholder="Blank = UniBot decides" /></div>' +
+      '<div class="field"><label for="s-payout">Payout note</label>' +
+      '<input id="s-payout" placeholder="Optional note for you" /></div>' +
+      '<div class="row" style="margin-top:20px">' +
+      '<button type="submit" class="btn" id="s-save">Save settings</button>' +
+      '<span class="msg" id="settings-msg"></span>' +
+      '</div>' +
+      '</form>' +
+      '</section>' +
+      '<section class="card" style="margin-top:16px"><h2>Current status</h2>' +
+      '<dl class="kv">' +
+      '<dt>Model in use</dt><dd>' + esc(providerLabel) + '</dd>' +
+      '<dt>Schedule</dt><dd>' + esc(state.nextRun || '—') + '</dd>' +
+      '<dt>Data folder</dt><dd>data/ beside UniBot</dd>' +
+      '<dt>Login</dt><dd>None. Only this PC on 127.0.0.1:4317 can open it.</dd>' +
+      '</dl></section>' +
+      '<section class="card about" style="margin-top:16px"><h2>About UniBot</h2>' +
+      '<p class="hint" style="margin-top:8px">UniBot v0.1. Made by Aarav Agrawal. Free, self-hosted and private. No account, no tracking, no other brand.</p>' +
+      '<div class="about-links">' +
+      '<a class="filelink" style="margin-top:0" href="https://github.com/agra-aarav15" target="_blank" rel="noopener noreferrer">github.com/agra-aarav15</a>' +
+      '<a class="filelink" style="margin-top:0" href="https://aarav.runs-on.dev" target="_blank" rel="noopener noreferrer">aarav.runs-on.dev</a>' +
+      '</div></section>' +
+      '</div>';
+
+    fillHours($('s-hour'), st.hour);
+    $('s-source').value = st.source || 'ollama';
+    $('s-model').value = st.model || '';
+    $('s-niche').value = st.niche || '';
+    $('s-payout').value = st.payout || '';
+    settingsDirty = false;
+    syncSettingsKeyBox();
+
+    const form = $('settings-form');
+    form.addEventListener('input', () => { settingsDirty = true; });
+    form.addEventListener('change', () => { settingsDirty = true; });
+    $('s-source').addEventListener('change', () => {
+      $('s-model').value = '';
+      syncSettingsKeyBox();
+    });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = $('settings-msg');
+      msg.className = 'msg';
+      msg.textContent = 'Saving…';
+      $('s-save').disabled = true;
+      try {
+        await api('/api/settings', {
+          method: 'POST',
+          body: JSON.stringify({
+            source: $('s-source').value,
+            apiKey: $('s-apiKey').value.trim(),
+            model: $('s-model').value.trim(),
+            hour: Number($('s-hour').value),
+            niche: $('s-niche').value.trim(),
+            payout: $('s-payout').value.trim()
+          })
+        });
+        settingsDirty = false;
+        lastStateSig = '';
+        await load(false);
+        const fresh = $('settings-msg');
+        if (fresh) {
+          fresh.className = 'msg ok';
+          fresh.textContent = 'Saved.';
+        }
+      } catch (err) {
+        msg.className = 'msg err';
+        msg.textContent = err.message;
+        $('s-save').disabled = false;
+      }
+    });
+  }
+
+  // ---- polling ---------------------------------------------------------------
+
+  let pollTimer = null;
+  function kickPoll() {
+    if (pollTimer) return;
+    pollTimer = setInterval(async () => {
+      pollTimer = null;
+      if (!state || !state.onboardingComplete) return;
+      if (document.hidden) return;
+      try {
+        const next = await api('/api/state');
+        const sig = stateSignature(next);
+        if (sig !== lastStateSig) {
+          state = next;
+          lastStateSig = sig;
+          const typingIdea = document.activeElement && document.activeElement.id === 'idea-input';
+          const typingSettings = route.page === 'settings' && settingsDirty;
+          if (route.page === 'chat') {
+            const chip = view.querySelector('.chat-title .muted');
+            if (chip) chip.textContent = providerText(next);
+          } else if (route.page === 'settings') {
+            if (!typingSettings) renderSettings();
+          } else if (route.page === 'agents') {
+            if (!typingIdea) renderAgents();
+          } else if (route.page === 'agent') {
+            renderAgentDashboard(route.id);
+          } else if (route.page === 'runs') {
+            if (!runBusy) renderRuns();
+          }
+        }
+        const teamBusy = next.team && next.team.agents.some((a) => a.status === 'queued' || a.status === 'running');
+        if (teamBusy || next.running || runBusy) kickPoll();
+      } catch (err) {
+        /* server restart or offline: try again on user action */
+      }
+    }, 1500);
+  }
+
+  // ---- boot ------------------------------------------------------------------
+
+  window.addEventListener('hashchange', async () => {
+    route = parseHash();
+    chatError = '';
+    renderRoute();
+    if (route.page === 'chat' && state && state.onboardingComplete && !chatLoaded) {
+      await loadChat();
+      if (route.page === 'chat') renderChat();
     }
   });
 
-  $('settings-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const msg = $('settings-msg');
-    msg.className = 'msg';
-    msg.textContent = 'Saving…';
+  (async function boot() {
     try {
-      await api('/api/settings', {
-        method: 'POST',
-        body: JSON.stringify({
-          source: $('s-source').value,
-          apiKey: $('s-apiKey').value.trim(),
-          model: $('s-model').value.trim(),
-          hour: Number($('s-hour').value),
-          niche: $('s-niche').value.trim(),
-          payout: $('s-payout').value.trim()
-        })
-      });
-      $('s-apiKey').value = '';
-      msg.className = 'msg ok';
-      msg.textContent = 'Saved.';
-      await load();
+      await load(true);
+      if (route.page === 'chat' && state && state.onboardingComplete) {
+        await loadChat();
+        if (route.page === 'chat') renderChat();
+      }
+      if (state && state.onboardingComplete) kickPoll();
     } catch (err) {
-      msg.className = 'msg err';
-      msg.textContent = err.message;
+      const boot = $('boot');
+      boot.className = 'boot err';
+      boot.textContent = 'UniBot could not reach its local server: ' + err.message;
     }
-  });
+  })();
 
-  load().catch((err) => {
-    document.body.insertAdjacentHTML('afterbegin', '<p style="color:#b3261e;padding:20px">UniBot could not reach its local server: ' + esc(err.message) + '</p>');
-  });
-  setInterval(() => { if (state && state.onboardingComplete) load().catch(() => {}); }, 7000);
+  setInterval(() => {
+    if (state && state.onboardingComplete && !document.hidden) {
+      load(false).catch(() => {});
+    }
+  }, 5000);
 })();
 </script>
 </body>
