@@ -1,7 +1,7 @@
 {
   "name": "unibot-app",
   "version": "0.1.0",
-  "description": "Local-first AI worker that researches niche digital products, builds sellable PDF/ZIP artifacts, and prepares ready-to-list storefront packages on a schedule.",
+  "description": "UniBot: your own private AI team. One idea in, six agents out. Local chat, six agent dashboards, daily product routine and settings. No login.",
   "main": "src/main.js",
   "type": "commonjs",
   "license": "MIT",
