@@ -11,6 +11,7 @@ const { Scheduler, localDateKey, enqueueDailyRun } = require('./core/scheduler')
 const { createProvider, probeAuto } = require('./providers');
 const { runRoutine } = require('./routines/run');
 const { runTeam } = require('./team/team');
+const { chatReply } = require('./chat');
 const { createServer } = require('./web/server');
 
 const VERSION = '0.1.0';
@@ -298,6 +299,10 @@ async function main() {
     onSettingsSaved: () => {
       scheduler.tick();
       loop.kick();
+    },
+    onChat: async (message, history) => {
+      const provider = makeProvider();
+      return chatReply({ provider, message, history });
     },
     onStartTeam: async (idea) => {
       const today = localDateKey();

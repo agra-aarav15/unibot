@@ -55,6 +55,13 @@ CREATE TABLE IF NOT EXISTS runs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_runs_date ON runs (run_date DESC);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  role       TEXT NOT NULL CHECK (role IN ('user','assistant')),
+  content    TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
 `;
 
 function openStore(dbFile) {
@@ -312,6 +319,27 @@ class Store {
         .prepare(`SELECT * FROM runs WHERE status = 'done' ORDER BY finished_at DESC LIMIT 1`)
         .get() || null
     );
+  }
+
+  // ---- chat messages -------------------------------------------------------
+  addMessage(role, content) {
+    const who = role === 'assistant' ? 'assistant' : 'user';
+    const text = String(content == null ? '' : content).slice(0, 20000);
+    const info = this.db
+      .prepare('INSERT INTO messages (role, content, created_at) VALUES (?, ?, ?)')
+      .run(who, text, nowIso());
+    return this.db.prepare('SELECT * FROM messages WHERE id = ?').get(Number(info.lastInsertRowid));
+  }
+
+  listMessages(limit = 100) {
+    const rows = this.db
+      .prepare('SELECT * FROM messages ORDER BY id DESC LIMIT ?')
+      .all(limit);
+    return rows.reverse();
+  }
+
+  clearMessages() {
+    this.db.exec('DELETE FROM messages');
   }
 }
 

@@ -96,6 +96,8 @@ function createServer({
   onSettingsSaved,
   // Optional: start a team for an idea; resolves once the run is queued.
   onStartTeam = null,
+  // Optional: answer one chat message with the configured model.
+  onChat = null,
   log = console
 }) {
   const allowHost = new Set([
@@ -212,6 +214,11 @@ function createServer({
         return;
       }
 
+      if (req.method === 'GET' && url.pathname === '/api/chat') {
+        json(res, 200, { messages: store.listMessages(100) });
+        return;
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/listing') {
         const runId = url.searchParams.get('run');
         const run = runId ? store.getRun(runId) : store.latestSuccess();
@@ -265,6 +272,39 @@ function createServer({
           body = await readBody(req);
         } catch (err) {
           json(res, 400, { error: String((err && err.message) || 'bad request body') });
+          return;
+        }
+
+        // ---- chat: one message in, one reply out, saved locally
+        if (url.pathname === '/api/chat/clear') {
+          store.clearMessages();
+          json(res, 200, { ok: true, messages: [] });
+          return;
+        }
+
+        if (url.pathname === '/api/chat') {
+          if (!onChat) {
+            json(res, 503, { error: 'chat is not available in this process' });
+            return;
+          }
+          const text = String(body.message || '').replace(/\r\n/g, '\n').trim();
+          if (!text) {
+            json(res, 400, { error: 'type a message first' });
+            return;
+          }
+          if (text.length > 4000) {
+            json(res, 400, { error: 'message is too long (4000 characters max)' });
+            return;
+          }
+          const history = store.listMessages(40);
+          const user = store.addMessage('user', text);
+          try {
+            const reply = await onChat(text, history);
+            const assistant = store.addMessage('assistant', String(reply || '').trim() || 'No reply.');
+            json(res, 200, { ok: true, user, reply: assistant });
+          } catch (err) {
+            json(res, 502, { error: String((err && err.message) || 'the model did not answer'), user });
+          }
           return;
         }
 
