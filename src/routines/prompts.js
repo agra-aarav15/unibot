@@ -99,13 +99,15 @@ Schema:
 {
   "channel": "email" | "dm" | "forum",
   "targetBuyer": "who this message is for, one sentence",
+  "segments": [ { "type": "a customer type", "pitch": "one or two sentences written for this type" } ],
+  "plan": ["4-6 short steps the seller follows to send outreach by hand"],
   "subject": "subject line for the first message, under 70 characters",
   "message": "the first outreach message, 60-120 words, plain text",
   "followUps": [ { "day": number, "message": "one short follow-up, under 60 words" } ],
   "personalize": ["2-3 things the sender should fill in before sending"]
 }
-Rules: 3 follow-ups at increasing gaps, no hype, no income claims, no fake familiarity,
-no emojis. It must be honest that the product is new. One clear ask per message.`;
+Rules: give 3 target customer types with a different short pitch for each. Give exactly 3 follow-ups at increasing gaps, no hype, no income claims, no fake familiarity,
+no emojis. It must be honest that the product is new. One clear ask per message. Never suggest scraping personal contact data.`;
 
 function salesPrompt({ product, idea, listing, link }) {
   return [

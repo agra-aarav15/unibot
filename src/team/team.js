@@ -26,8 +26,11 @@
  *   finance  -> { priceUsd, marginUsd, marginPct, breakEvenUnits, forecastUnits, files[] }
  */
 
+const fs = require('node:fs');
+const path = require('node:path');
 const { AGENT_IDS, getAgent, mergeAgents } = require('./agents');
 const { localDateKey } = require('../core/scheduler');
+const { buildFinancePackage, writeFinanceFiles, loadInvoices, normalizeAssumptions } = require('../finance');
 // Loaded eagerly on purpose. src/routines/run.js also pulls src/team/team.js
 // (for its own imports), so a lazy require here would hand back a partial
 // module on whichever side wins the race.
@@ -209,6 +212,8 @@ async function runTeam({ store, config, provider, idea, runDate = localDateKey()
             output: {
               channel: data.outreach.channel,
               targetBuyer: data.outreach.targetBuyer,
+              segments: data.outreach.segments || [],
+              plan: data.outreach.plan || [],
               subject: data.outreach.subject,
               message: data.outreach.message,
               followUps: data.outreach.followUps,
@@ -233,30 +238,7 @@ async function runTeam({ store, config, provider, idea, runDate = localDateKey()
         if (stage === 'finance:done' && data.finance) {
           at('finance', {
             status: 'done',
-            output: {
-              priceUsd: data.finance.priceUsd,
-              listedPriceUsd: data.finance.listedPriceUsd,
-              marginUsd: data.finance.marginUsd,
-              marginPct: data.finance.marginPct,
-              breakEvenUnits: data.finance.breakEvenUnits,
-              horizonMonths: data.finance.horizonMonths,
-              forecastUnits: data.finance.forecastUnits,
-              forecastNetUsd: data.finance.forecastNetUsd,
-              invoiceCount: data.finance.invoiceCount,
-              paidCount: data.finance.paidCount,
-              pendingCount: data.finance.pendingCount,
-              unitsPaid: data.finance.unitsPaid,
-              grossPaidUsd: data.finance.grossPaidUsd,
-              feesPaidUsd: data.finance.feesPaidUsd,
-              netPaidUsd: data.finance.netPaidUsd,
-              unitsPending: data.finance.unitsPending,
-              netPendingUsd: data.finance.netPendingUsd,
-              unitsRecorded: data.finance.unitsRecorded,
-              grossRecordedUsd: data.finance.grossRecordedUsd,
-              averagePaidPriceUsd: data.finance.averagePaidPriceUsd,
-              salesSource: data.finance.salesSource,
-              files: data.financeFiles || ['pricing.csv', 'invoices.csv', 'totals.csv', 'forecast.csv', 'finance.md']
-            }
+            output: financeOutput(data.finance, data.financeFiles)
           });
         }
         if (stage === 'done' && data.run) {
@@ -303,6 +285,106 @@ async function runTeam({ store, config, provider, idea, runDate = localDateKey()
   }
 }
 
+const DEFAULT_FINANCE_FILES = ['pricing.csv', 'invoices.csv', 'totals.csv', 'forecast.csv', 'finance.md'];
+
+/** Shape the finance record for the dashboard. */
+function financeOutput(finance, files = null) {
+  return {
+    priceUsd: finance.priceUsd,
+    listedPriceUsd: finance.listedPriceUsd,
+    marginUsd: finance.marginUsd,
+    marginPct: finance.marginPct,
+    breakEvenUnits: finance.breakEvenUnits,
+    breakEvenWithOneTimeUnits: finance.breakEvenWithOneTimeUnits,
+    oneTimeCostUsd: finance.oneTimeCostUsd,
+    perSaleCostUsd: finance.perSaleCostUsd,
+    horizonMonths: finance.horizonMonths,
+    forecastUnits: finance.forecastUnits,
+    forecastNetUsd: finance.forecastNetUsd,
+    cashMonths: finance.cashMonths,
+    cashView: finance.cashView || [],
+    cashTotalNetUsd: finance.cashTotalNetUsd,
+    assumptions: finance.assumptions || {},
+    invoiceCount: finance.invoiceCount,
+    paidCount: finance.paidCount,
+    pendingCount: finance.pendingCount,
+    refundedCount: finance.refundedCount,
+    voidCount: finance.voidCount,
+    unitsPaid: finance.unitsPaid,
+    grossPaidUsd: finance.grossPaidUsd,
+    feesPaidUsd: finance.feesPaidUsd,
+    netPaidUsd: finance.netPaidUsd,
+    unitsPending: finance.unitsPending,
+    grossPendingUsd: finance.grossPendingUsd,
+    netPendingUsd: finance.netPendingUsd,
+    unitsRefunded: finance.unitsRefunded,
+    grossRefundedUsd: finance.grossRefundedUsd,
+    netRefundedUsd: finance.netRefundedUsd,
+    unitsRecorded: finance.unitsRecorded,
+    grossRecordedUsd: finance.grossRecordedUsd,
+    netRecordedUsd: finance.netRecordedUsd,
+    averagePaidPriceUsd: finance.averagePaidPriceUsd,
+    salesSource: finance.salesSource,
+    files: files || DEFAULT_FINANCE_FILES
+  };
+}
+
+/**
+ * Recompute Finance after the user edits price or cost assumptions.
+ * Uses the same idea, listing and invoice ledger as the team run, saves the
+ * assumptions in SQLite, and refreshes the outbox files when a run folder exists.
+ */
+function updateFinance({ store, config, overrides = {} }) {
+  const team = loadTeam(store);
+  const row = (id) => team.agents.find((a) => a.id === id) || {};
+  const research = (row('research') && row('research').output) || {};
+  const marketing = (row('marketing') && row('marketing').output) || {};
+  const current = (row('finance') && row('finance').output) || null;
+  if (!current && !team.idea) throw new Error('run the team first so Finance has a product to price');
+
+  const clean = {};
+  for (const key of Object.keys(normalizeAssumptions({}))) {
+    if (overrides[key] !== undefined && overrides[key] !== '' && overrides[key] !== null) {
+      clean[key] = overrides[key];
+    }
+  }
+  const stored = store.getSetting('financeAssumptions', {}) || {};
+  const assumptions = normalizeAssumptions({ ...stored, ...clean });
+  store.setSetting('financeAssumptions', assumptions);
+
+  const invoiceBook = loadInvoices({ dataDir: config.dataDir });
+  const listingPrice =
+    overrides.priceUsd !== undefined && overrides.priceUsd !== '' && overrides.priceUsd !== null
+      ? Number(overrides.priceUsd)
+      : current && current.listedPriceUsd
+        ? current.listedPriceUsd
+        : marketing.priceUsd || 9;
+  const pkg = buildFinancePackage({
+    product: { title: marketing.title || research.niche || team.idea },
+    listing: { priceUsd: listingPrice },
+    assumptions,
+    invoices: invoiceBook.invoices
+  });
+  pkg.record.skippedInvoices = invoiceBook.skipped;
+  if (team.runDate) {
+    const dir = path.join(config.outboxDir, team.runDate);
+    if (fs.existsSync(dir)) writeFinanceFiles(dir, pkg.files);
+  }
+  const output = financeOutput(pkg.record, current && current.files);
+  patchAgent(store, 'finance', { status: 'done', output });
+  return { output, storedAssumptions: assumptions };
+}
+
+/** Update the Sales panel after the user pastes more leads. */
+function updateSalesLeads(store, { total }) {
+  const team = loadTeam(store);
+  const row = team.agents.find((a) => a.id === 'sales');
+  if (!row || !row.output) return null;
+  const output = { ...row.output, leadCount: total, leadsFile: 'leads.csv' };
+  patchAgent(store, 'sales', { output });
+  return output;
+}
+
 module.exports = {
   TEAM_KEY,
   MAX_IDEA,
@@ -312,5 +394,8 @@ module.exports = {
   loadTeam,
   startTeam,
   runTeam,
-  operationsOutput
+  operationsOutput,
+  financeOutput,
+  updateFinance,
+  updateSalesLeads
 };

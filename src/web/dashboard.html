@@ -240,6 +240,28 @@
   .pull { margin-top: 16px; }
   .cta-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 
+  /* ---- sales & finance panels ---- */
+  .seglist { list-style: none; margin: 0; padding: 0; }
+  .seglist li { padding: 9px 0; border-top: 1px solid var(--line); font-size: 13.5px; line-height: 1.5; }
+  .seglist li:first-child { border-top: 0; padding-top: 0; }
+  .seglist b { display: block; font-weight: 650; }
+  .seglist span { color: var(--muted); }
+  .dtable-wrap { margin-top: 18px; overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+  table.dtable { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .dtable th, .dtable td { padding: 8px 12px; text-align: right; border-top: 1px solid var(--line); white-space: nowrap; }
+  .dtable th:first-child, .dtable td:first-child { text-align: left; }
+  .dtable thead th { border-top: 0; background: var(--soft); color: var(--muted); font-weight: 600; font-size: 12px; }
+  .dtable td.neg { color: var(--bad); }
+  .chart { margin-top: 14px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 8px 4px; background: #fff; }
+  .chart svg { width: 100%; height: auto; display: block; }
+  .chart-legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted); padding: 0 6px 6px; }
+  .chart-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .editgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 14px; margin-top: 6px; }
+  .editgrid .field label { margin-top: 0; font-size: 12px; }
+  .editgrid input { padding: 8px 10px; font-size: 13.5px; }
+  .paste-area { min-height: 92px; font-family: var(--mono); font-size: 12.5px; }
+  @media (max-width: 760px) { .editgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
   /* ---- runs ---- */
   .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
   .page-head h1 { font-size: clamp(28px, 4vw, 38px); }
@@ -957,6 +979,8 @@
     }
     if (agent.id === 'sales') {
       const drafts = Array.isArray(out.drafts) ? out.drafts : [];
+      const segments = Array.isArray(out.segments) ? out.segments : [];
+      const plan = Array.isArray(out.plan) ? out.plan : [];
       return (
         '<dl class="kv">' +
         '<dt>Leads</dt><dd>' + esc(out.leadCount != null ? out.leadCount : drafts.length) + ' from data/' + esc(out.leadsFile || 'leads.csv') +
@@ -965,35 +989,74 @@
         '<dt>Who</dt><dd>' + esc(out.targetBuyer || '—') + '</dd>' +
         '<dt>Subject</dt><dd>' + esc(out.subject || '—') + '</dd>' +
         '</dl>' +
+        (segments.length
+          ? '<div class="box"><b>Target customer types</b><ul class="seglist">' +
+            segments.map((s) => '<li><b>' + esc(s.type) + '</b><span>' + esc(s.pitch) + '</span></li>').join('') +
+            '</ul></div>'
+          : '') +
+        (plan.length
+          ? '<div class="box"><b>Outreach plan</b><ol class="outline">' + plan.map((step) => '<li>' + esc(step) + '</li>').join('') + '</ol></div>'
+          : '') +
+        (Array.isArray(out.followUps) && out.followUps.length
+          ? '<div class="box"><b>Follow-up sequence (3 messages)</b><ol class="outline">' +
+            out.followUps.slice(0, 3).map((f) => '<li>Day ' + esc(f.day) + ': ' + esc(f.message) + '</li>').join('') +
+            '</ol></div>'
+          : '') +
         (out.message ? '<div class="box"><b>Base message</b><div style="white-space:pre-wrap">' + esc(out.message) + '</div></div>' : '') +
         (drafts.length
           ? '<div class="box"><b>Per-lead drafts</b><ul class="outline">' +
             drafts.map((d) => '<li>' + esc(d.name || d.contact || d.leadId) + (d.contact ? ' · ' + esc(d.contact) : '') + (d.subject ? ' — ' + esc(d.subject) : '') + '</li>').join('') +
             '</ul></div>'
           : '') +
-        (Array.isArray(out.followUps) && out.followUps.length
-          ? '<div class="box"><b>Follow-ups</b><ul class="outline">' +
-            out.followUps.map((f) => '<li>Day ' + esc(f.day) + ': ' + esc(f.message) + '</li>').join('') +
-            '</ul></div>'
-          : '') +
+        '<div class="box"><b>Paste leads</b>' +
+        '<form id="sales-leads-form">' +
+        '<label class="sr-only" for="sales-leads-input">Paste lead rows</label>' +
+        '<textarea id="sales-leads-input" class="paste-area" placeholder="One lead per line: name, email, handle, company, source, notes"></textarea>' +
+        '<div class="hint">Paste a row per line or a CSV with a header. Only rows you paste go into data/leads.csv. UniBot never scrapes contact data.</div>' +
+        '<div class="row" style="margin-top:10px"><button type="submit" class="btn sm" id="sales-leads-save">Save leads</button><span class="msg" id="sales-leads-msg"></span></div>' +
+        '</form></div>' +
         '<p class="hint">Written to outreach.md and outreach.csv in the run folder. UniBot never sends these. You copy, edit and send them yourself.</p>'
       );
     }
     if (agent.id === 'finance') {
       const hasInvoices = Number(out.invoiceCount) > 0;
+      const cash = Array.isArray(out.cashView) ? out.cashView : [];
+      const a = out.assumptions || {};
       return (
         '<dl class="kv">' +
-        '<dt>Recommended price</dt><dd>' + money(out.priceUsd) + '</dd>' +
+        '<dt>Price</dt><dd>' + money(out.priceUsd) + '</dd>' +
+        '<dt>Unit cost</dt><dd>' + money(out.perSaleCostUsd != null ? out.perSaleCostUsd : a.perSaleCostUsd || 0) + ' per sale</dd>' +
         '<dt>You keep</dt><dd>' + money(out.marginUsd) + ' per sale (' + esc(out.marginPct) + '%)</dd>' +
-        '<dt>Break-even</dt><dd>' + (out.breakEvenUnits == null ? '—' : esc(out.breakEvenUnits) + ' sale(s)') + '</dd>' +
+        '<dt>Break-even</dt><dd>' + (out.breakEvenUnits == null ? '—' : esc(out.breakEvenUnits) + ' sale(s)') +
+        ' after ' + money(out.oneTimeCostUsd || 0) + ' one-time cost</dd>' +
         '<dt>Invoices</dt><dd>' +
         (hasInvoices
           ? esc(out.paidCount) + ' paid · ' + esc(out.unitsPaid) + ' unit(s) · ' + money(out.grossPaidUsd) + ' gross · ' + money(out.netPaidUsd) + ' net' +
             (Number(out.pendingCount) > 0 ? ' · ' + esc(out.pendingCount) + ' pending (' + money(out.netPendingUsd) + ')' : '')
           : 'None recorded yet. Add rows to data/invoices.csv') +
         '</dd>' +
-        '<dt>Forecast</dt><dd>' + esc(out.forecastUnits) + ' copies over ' + esc(out.horizonMonths) + ' months (' + money(out.forecastNetUsd) + ' net)</dd>' +
+        '<dt>12-month cash</dt><dd>' + money(out.cashTotalNetUsd != null ? out.cashTotalNetUsd : 0) + ' after one-time cost</dd>' +
         '</dl>' +
+        '<div class="box"><b>Edit the numbers</b>' +
+        '<form id="finance-form">' +
+        '<div class="editgrid">' +
+        '<div class="field"><label for="fin-price">Price (USD)</label><input id="fin-price" type="number" step="0.01" min="0.5" max="500" value="' + esc(out.listedPriceUsd != null ? out.listedPriceUsd : out.priceUsd) + '" /></div>' +
+        '<div class="field"><label for="fin-unit-cost">Unit cost (USD)</label><input id="fin-unit-cost" type="number" step="0.01" min="0" value="' + esc(a.perSaleCostUsd != null ? a.perSaleCostUsd : 0) + '" /></div>' +
+        '<div class="field"><label for="fin-onetime">One-time cost (USD)</label><input id="fin-onetime" type="number" step="1" min="0" value="' + esc(out.oneTimeCostUsd != null ? out.oneTimeCostUsd : 0) + '" /></div>' +
+        '<div class="field"><label for="fin-fee">Platform fee (%)</label><input id="fin-fee" type="number" step="0.1" min="0" max="50" value="' + esc(a.platformFeePct != null ? a.platformFeePct : 10) + '" /></div>' +
+        '<div class="field"><label for="fin-visitors">Monthly visitors</label><input id="fin-visitors" type="number" step="1" min="0" value="' + esc(a.monthlyVisitors != null ? a.monthlyVisitors : 300) + '" /></div>' +
+        '<div class="field"><label for="fin-conversion">Conversion (%)</label><input id="fin-conversion" type="number" step="0.1" min="0.1" max="20" value="' + esc(a.conversionPct != null ? a.conversionPct : 2) + '" /></div>' +
+        '<div class="field"><label for="fin-growth">Visitor growth (%/mo)</label><input id="fin-growth" type="number" step="1" min="-50" max="100" value="' + esc(a.monthlyGrowthPct != null ? a.monthlyGrowthPct : 15) + '" /></div>' +
+        '<div class="field"><label for="fin-refund">Refund allowance (%)</label><input id="fin-refund" type="number" step="0.1" min="0" max="25" value="' + esc(a.refundRatePct != null ? a.refundRatePct : 2) + '" /></div>' +
+        '</div>' +
+        '<div class="row" style="margin-top:12px"><button type="submit" class="btn sm" id="finance-save">Save and recalculate</button><span class="msg" id="finance-msg"></span></div>' +
+        '</form></div>' +
+        (cash.length
+          ? '<h2 style="margin-top:20px">12-month cash view</h2>' + cashChart(cash) +
+            '<div class="dtable-wrap"><table class="dtable"><thead><tr><th>Month</th><th>Visitors</th><th>Copies</th><th>Gross</th><th>Net</th><th>Cumulative cash</th></tr></thead><tbody>' +
+            cash.map((m) => '<tr><td>Month ' + esc(m.month) + '</td><td>' + esc(m.visitors) + '</td><td>' + esc(m.units) + '</td><td>' + money(m.grossUsd) + '</td><td>' + money(m.netUsd) + '</td><td' + (m.cumulativeNetUsd < 0 ? ' class="neg"' : '') + '>' + money(m.cumulativeNetUsd) + '</td></tr>').join('') +
+            '</tbody></table></div>'
+          : '') +
         '<p class="hint">Fee, margin and invoice totals are exact for the listed assumptions and ledger. ' + esc(out.salesSource || 'No seller account connected, so demand is a forecast.') + '</p>' +
         '<p class="hint">Written to pricing.csv, invoices.csv, totals.csv, forecast.csv and finance.md.</p>'
       );
@@ -1010,6 +1073,123 @@
       );
     }
     return '<pre class="listing">' + esc(JSON.stringify(out, null, 2)) + '</pre>';
+  }
+
+  function cashChart(rows) {
+    if (!rows || !rows.length) return '';
+    const W = 640, H = 210, padL = 52, padR = 14, padT = 14, padB = 26;
+    const innerW = W - padL - padR, innerH = H - padT - padB;
+    const maxNet = Math.max(1, ...rows.map((r) => Number(r.netUsd) || 0));
+    const minCum = Math.min(0, ...rows.map((r) => Number(r.cumulativeNetUsd) || 0));
+    const maxCum = Math.max(1, ...rows.map((r) => Number(r.cumulativeNetUsd) || 0));
+    const cumSpan = maxCum - minCum || 1;
+    const stepX = innerW / rows.length;
+    const bars = rows.map((r, i) => {
+      const h = ((Number(r.netUsd) || 0) / maxNet) * innerH;
+      const x = padL + i * stepX + stepX * 0.22;
+      const y = padT + innerH - h;
+      return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + (stepX * 0.56).toFixed(1) + '" height="' + Math.max(0, h).toFixed(1) + '" fill="#d9d9d9" />';
+    }).join('');
+    const pts = rows.map((r, i) => {
+      const x = padL + i * stepX + stepX / 2;
+      const y = padT + innerH - (((Number(r.cumulativeNetUsd) || 0) - minCum) / cumSpan) * innerH;
+      return x.toFixed(1) + ',' + y.toFixed(1);
+    }).join(' ');
+    const dots = rows.map((r, i) => {
+      const x = padL + i * stepX + stepX / 2;
+      const y = padT + innerH - (((Number(r.cumulativeNetUsd) || 0) - minCum) / cumSpan) * innerH;
+      return '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="2.4" fill="#000" />';
+    }).join('');
+    const labels = rows.map((r, i) => {
+      const x = padL + i * stepX + stepX / 2;
+      return '<text x="' + x.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" font-size="10" fill="#5c5c5c">' + esc(r.month) + '</text>';
+    }).join('');
+    const zeroY = padT + innerH - ((0 - minCum) / cumSpan) * innerH;
+    return (
+      '<div class="chart">' +
+      '<div class="chart-legend"><span><i style="background:#d9d9d9"></i>Net per month</span><span><i style="background:#000;border-radius:50%"></i>Cumulative cash after one-time cost</span></div>' +
+      '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="12-month cash view chart">' +
+      '<line x1="' + padL + '" y1="' + (padT + innerH) + '" x2="' + (W - padR) + '" y2="' + (padT + innerH) + '" stroke="#e6e6e6" />' +
+      '<line x1="' + padL + '" y1="' + zeroY.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + zeroY.toFixed(1) + '" stroke="#bdbdbd" stroke-dasharray="3 3" />' +
+      bars +
+      '<polyline points="' + pts + '" fill="none" stroke="#000" stroke-width="2" />' +
+      dots + labels +
+      '<text x="' + (padL - 6) + '" y="' + (padT + 8) + '" text-anchor="end" font-size="10" fill="#5c5c5c">' + esc(money(maxNet)) + '</text>' +
+      '<text x="' + (padL - 6) + '" y="' + (padT + innerH) + '" text-anchor="end" font-size="10" fill="#5c5c5c">' + esc(money(0)) + '</text>' +
+      '</svg></div>'
+    );
+  }
+
+  function wireAgentPanels(id) {
+    if (id === 'sales') {
+      const form = $('sales-leads-form');
+      if (!form) return;
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const input = $('sales-leads-input');
+        const msg = $('sales-leads-msg');
+        const text = String(input.value || '').trim();
+        if (!text) {
+          msg.className = 'msg err';
+          msg.textContent = 'Paste at least one lead row first.';
+          return;
+        }
+        msg.className = 'msg';
+        msg.textContent = 'Saving…';
+        $('sales-leads-save').disabled = true;
+        try {
+          const res = await api('/api/agents/sales/leads', { method: 'POST', body: JSON.stringify({ text }) });
+          lastStateSig = '';
+          await load(true);
+          const fresh = $('sales-leads-msg');
+          if (fresh) {
+            fresh.className = 'msg ok';
+            fresh.textContent = 'Saved. ' + res.total + ' lead(s) in data/leads.csv (' + res.added + ' new). Run the team again to draft messages.';
+          }
+        } catch (err) {
+          msg.className = 'msg err';
+          msg.textContent = err.message;
+          $('sales-leads-save').disabled = false;
+        }
+      });
+    }
+    if (id === 'finance') {
+      const form = $('finance-form');
+      if (!form) return;
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const msg = $('finance-msg');
+        msg.className = 'msg';
+        msg.textContent = 'Recalculating…';
+        $('finance-save').disabled = true;
+        try {
+          await api('/api/agents/finance/assumptions', {
+            method: 'POST',
+            body: JSON.stringify({
+              priceUsd: $('fin-price').value,
+              perSaleCostUsd: $('fin-unit-cost').value,
+              oneTimeCostUsd: $('fin-onetime').value,
+              platformFeePct: $('fin-fee').value,
+              monthlyVisitors: $('fin-visitors').value,
+              conversionPct: $('fin-conversion').value,
+              monthlyGrowthPct: $('fin-growth').value,
+              refundRatePct: $('fin-refund').value
+            })
+          });
+          lastStateSig = '';
+          await load(true);
+          const fresh = $('finance-msg');
+          if (fresh) {
+            fresh.className = 'msg ok';
+            fresh.textContent = 'Saved and recalculated.';
+          }
+        } catch (err) {
+          msg.className = 'msg err';
+          msg.textContent = err.message;
+          $('finance-save').disabled = false;
+        }
+      });
+    }
   }
 
   function renderAgentDashboard(id) {
@@ -1057,6 +1237,7 @@
     if (tabsEl && activeTab) {
       tabsEl.scrollLeft = Math.max(0, activeTab.offsetLeft - tabsEl.clientWidth / 2 + activeTab.offsetWidth / 2);
     }
+    wireAgentPanels(id);
   }
 
   // ---- runs ------------------------------------------------------------------

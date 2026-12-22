@@ -20,6 +20,13 @@ const { parseCsv, csvLine } = require('../data/csv');
 const DEFAULT_FOLLOWUP_DAYS = [3, 9, 21];
 const MAX_MESSAGE = 4_000;
 const MAX_LEADS = 100;
+const DEFAULT_PLAN = [
+  'Pick the customer types that fit this product best.',
+  'Paste leads you found yourself into data/leads.csv. Do not scrape personal contact data.',
+  'Fill in the personal lines for each lead before you send.',
+  'Send the first message by hand, then follow up on day 3, 9 and 21 unless they reply or opt out.',
+  'Track replies in outreach.csv and stop for anyone who says no or asks you to stop.'
+];
 
 const LEAD_COLUMNS = ['id', 'name', 'email', 'handle', 'company', 'source', 'notes', 'status'];
 const SKIP_LEAD_STATUSES = new Set([
@@ -157,6 +164,46 @@ function normalizeLeads(rows) {
  * markdown expect. A weak model returning half the fields still yields a usable
  * draft: the missing follow-ups fall back to fixed gaps.
  */
+function normalizeSegments(raw, { product, idea } = {}) {
+  const productTitle = (product && product.title) || (idea && idea.niche) || 'this product';
+  const pain = (idea && idea.painPoint) || 'one recurring problem';
+  const buyer = (idea && idea.buyer) || 'the core buyer';
+  const niche = (idea && idea.niche) || 'this topic';
+  const list = Array.isArray(raw) ? raw : [];
+  const segments = list
+    .map((item) => {
+      if (typeof item === 'string') {
+        const type = clean(item, 120);
+        return type ? { type, pitch: `A short pitch for ${productTitle}: it fixes ${pain}.` } : null;
+      }
+      if (!item || typeof item !== 'object') return null;
+      const type = clean(item.type || item.segment || item.customerType || item.name, 120);
+      if (!type) return null;
+      const pitch = clean(item.pitch || item.message || item.shortPitch, 400) || `A short pitch for ${productTitle}: it fixes ${pain}.`;
+      return { type, pitch };
+    })
+    .filter(Boolean)
+    .slice(0, 5);
+  if (segments.length) return segments;
+  return [
+    { type: buyer, pitch: `${productTitle} is a new, short guide that fixes ${pain}. The listing shows everything inside.` },
+    {
+      type: `People already looking for a ${niche} fix`,
+      pitch: `A one-sitting workflow for ${pain}, made for people who want a checklist they can reuse.`
+    },
+    {
+      type: `Solo operators who handle ${niche} themselves`,
+      pitch: `No subscriptions or setup. Buy ${productTitle} once and run the workflow the same day.`
+    }
+  ];
+}
+
+function normalizePlan(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  const plan = list.map((step) => clean(step, 300)).filter(Boolean).slice(0, 8);
+  return plan.length ? plan : DEFAULT_PLAN.slice();
+}
+
 function normalizeOutreach(parsed, { product, idea, listing } = {}) {
   const base = parsed && typeof parsed === 'object' ? parsed : {};
   const channel = ['email', 'dm', 'forum'].includes(base.channel) ? base.channel : 'email';
@@ -182,6 +229,8 @@ function normalizeOutreach(parsed, { product, idea, listing } = {}) {
   return {
     channel,
     targetBuyer: clean(base.targetBuyer || (idea && idea.buyer) || 'the buyer this product is for', 300),
+    segments: normalizeSegments(base.segments, { product, idea }),
+    plan: normalizePlan(base.plan),
     subject: clean(base.subject || `A new resource: ${productTitle}`, 120),
     message: clean(
       base.message ||
@@ -269,6 +318,10 @@ function renderOutreachMarkdown({ outreach, product, listing, storefrontLink, le
   const link = String(storefrontLink || '').trim();
   const linkLine = link || '(paste your listing link here before sending)';
   const leadDrafts = drafts || (leads.length ? buildLeadDrafts({ outreach, leads, runDate }) : []);
+  const segments = Array.isArray(outreach.segments) && outreach.segments.length
+    ? outreach.segments
+    : normalizeSegments([], { product, idea });
+  const plan = normalizePlan(outreach.plan);
   const lines = [
     `# ${product.title} — first outreach`,
     '',
@@ -276,6 +329,14 @@ function renderOutreachMarkdown({ outreach, product, listing, storefrontLink, le
     `Target: ${outreach.targetBuyer}`,
     `Price to mention: $${Number(listing.priceUsd).toFixed(2)} USD`,
     `Link: ${linkLine}`,
+    '',
+    '## Outreach plan',
+    '',
+    ...plan.map((step, i) => `${i + 1}. ${step}`),
+    '',
+    '## Target customer types',
+    '',
+    ...segments.map((s) => `- **${s.type}** — ${s.pitch}`),
     '',
     '## Before you send (fill these in)',
     '',
@@ -382,13 +443,74 @@ function renderOutreachCsv({ outreach, drafts = null, leads = [], runDate = '' }
   return rows.join('\n') + '\n';
 }
 
+/**
+ * Turn pasted text into lead rows. Accepts a CSV header or plain lines in
+ * the order name,email,handle,company,source,notes. UniBot only stores what
+ * the user pastes; it never fetches or scrapes contact data.
+ */
+function parsePastedLeads(text) {
+  const raw = String(text == null ? '' : text).replace(/\r\n?/g, '\n').trim();
+  if (!raw) return [];
+  const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
+  let header = null;
+  if (lines.length) {
+    const first = lines[0].toLowerCase();
+    if (/(^|[,;\t])\s*(name|full_name|contact_name)\s*([,;\t]|$)/.test(first) || /(^|[,;\t])\s*email\s*([,;\t]|$)/.test(first)) {
+      header = lines.shift();
+    }
+  }
+  const sep = header && header.includes('\t') ? '\t' : header && header.includes(';') && !header.includes(',') ? ';' : ',';
+  const norm = (line) => (sep === ',' ? line : line.split(sep).join(','));
+  if (header) {
+    return parseCsv([norm(header), ...lines.map(norm)].join('\n')).rows;
+  }
+  const keys = ['name', 'email', 'handle', 'company', 'source', 'notes'];
+  return parseCsv([keys.join(','), ...lines.map(norm)].join('\n')).rows;
+}
+
+/** Merge pasted leads into data/leads.csv and return what changed. */
+function savePastedLeads({ dataDir, text }) {
+  const pasted = parsePastedLeads(text);
+  if (!pasted.length) return { ok: false, error: 'paste at least one lead row first' };
+  const existing = loadLeads({ dataDir });
+  const existingRaw = existing.leads.map((l) => ({
+    id: l.id,
+    name: l.name,
+    email: l.email,
+    handle: l.handle,
+    company: l.company,
+    source: l.source,
+    notes: l.notes,
+    status: l.status
+  }));
+  const { leads, skipped } = normalizeLeads([...existingRaw, ...pasted]);
+  const rows = [csvLine(LEAD_COLUMNS)];
+  for (const l of leads) {
+    rows.push(csvLine([l.id, l.name, l.email, l.handle, l.company, l.source, l.notes, l.status]));
+  }
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(path.join(dataDir, 'leads.csv'), rows.join('\n') + '\n', 'utf8');
+  return {
+    ok: true,
+    added: Math.max(0, leads.length - existing.leads.length),
+    total: leads.length,
+    skipped,
+    leadsFile: 'leads.csv'
+  };
+}
+
 module.exports = {
   DEFAULT_FOLLOWUP_DAYS,
+  DEFAULT_PLAN,
   LEAD_COLUMNS,
   OUTREACH_COLUMNS,
   normalizeOutreach,
+  normalizeSegments,
+  normalizePlan,
   normalizeLeads,
   loadLeads,
+  parsePastedLeads,
+  savePastedLeads,
   renderLeadsTemplate,
   buildLeadDrafts,
   addDays,

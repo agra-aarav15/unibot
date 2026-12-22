@@ -96,6 +96,10 @@ function createServer({
   onSettingsSaved,
   // Optional: start a team for an idea; resolves once the run is queued.
   onStartTeam = null,
+  // Optional: recompute Finance from edited price/cost assumptions.
+  onFinanceUpdate = null,
+  // Optional: save pasted leads into data/leads.csv.
+  onSaveLeads = null,
   // Optional: answer one chat message with the configured model.
   onChat = null,
   log = console
@@ -331,6 +335,41 @@ function createServer({
         if (url.pathname === '/api/team/reset') {
           store.setSetting('team', null);
           json(res, 200, { ok: true, team: teamPayload() });
+          return;
+        }
+
+        // ---- finance: edit the price and cost assumptions, recalculate
+        if (url.pathname === '/api/agents/finance/assumptions') {
+          if (!onFinanceUpdate) {
+            json(res, 503, { error: 'finance edits are not available in this process' });
+            return;
+          }
+          try {
+            const out = await onFinanceUpdate(body || {});
+            json(res, 200, { ok: true, finance: out && out.output ? out.output : out, team: teamPayload() });
+          } catch (err) {
+            json(res, 400, { error: String((err && err.message) || 'could not update finance') });
+          }
+          return;
+        }
+
+        // ---- sales: paste leads into data/leads.csv
+        if (url.pathname === '/api/agents/sales/leads') {
+          if (!onSaveLeads) {
+            json(res, 503, { error: 'lead saving is not available in this process' });
+            return;
+          }
+          const text = String(body.text || body.leads || '');
+          if (!text.trim()) {
+            json(res, 400, { error: 'paste at least one lead row first' });
+            return;
+          }
+          const out = await onSaveLeads(text);
+          if (!out || out.ok === false) {
+            json(res, 400, { error: (out && out.error) || 'could not save leads' });
+            return;
+          }
+          json(res, 200, { ok: true, ...out, team: teamPayload() });
           return;
         }
 

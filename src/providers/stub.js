@@ -235,6 +235,27 @@ function createStubProvider({ niche = '', model = 'stub-deterministic' } = {}) {
           {
             channel: 'email',
             targetBuyer: topic.audience,
+            segments: [
+              {
+                type: topic.audience,
+                pitch: `${productTitle} is a new guide that fixes ${topic.painPoint.toLowerCase()} and is ready to use the same day.`
+              },
+              {
+                type: `New ${topic.niche} sellers`,
+                pitch: `A reusable workflow with a checklist, so your first sale goes out on time instead of from a blank page.`
+              },
+              {
+                type: `Repeat operators in ${topic.niche}`,
+                pitch: `One short file you open every cycle. No subscription, no setup, just the same checklist that already works.`
+              }
+            ],
+            plan: [
+              'Pick the customer types that fit this product best.',
+              'Paste leads you found yourself into data/leads.csv. Never scrape personal contact data.',
+              'Fill in the personal lines for each lead before you send.',
+              'Send the first message by hand, then follow up on day 3, 9 and 21 unless they reply or opt out.',
+              'Track replies in outreach.csv and stop for anyone who says no.'
+            ],
             subject: `A small thing that fixes ${topic.niche} every month`,
             message:
               `Hi — I put together ${productTitle}, a $9 guide for ${topic.audience.toLowerCase()}. ` +

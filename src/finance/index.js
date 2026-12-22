@@ -59,6 +59,7 @@ const DEFAULT_ASSUMPTIONS = {
 
 const PRICE_POINTS = [5, 7, 9, 12, 15, 19, 24, 29, 39, 49];
 const HORIZON_MONTHS = 6;
+const CASH_VIEW_MONTHS = 12;
 const BASELINE_MONTHS = 3;
 
 function num(value, fallback, { min = -Infinity, max = Infinity } = {}) {
@@ -238,12 +239,13 @@ function renderForecastCsv({ months }) {
   return rows.join('\n') + '\n';
 }
 
-function renderFinanceMarkdown({ product, listing, recommended, ladder, months, assumptions, source, ladderBest, totals = null }) {
+function renderFinanceMarkdown({ product, listing, recommended, ladder, months, cashView = null, assumptions, source, ladderBest, totals = null }) {
   const a = normalizeAssumptions(assumptions);
   const t = totals || emptyTotals();
   const best = recommended || unitEconomics(listing.priceUsd, a);
   const totalUnits = months[months.length - 1]?.cumulativeUnits ?? 0;
   const totalNet = months[months.length - 1]?.cumulativeNetUsd ?? 0;
+  const cash = Array.isArray(cashView) && cashView.length ? cashView : months;
   const currentNet3 = round2(
     forecastMonths(best.priceUsd, assumptions, { months: BASELINE_MONTHS }).reduce((sum, m) => sum + m.netUsd, 0)
   );
@@ -344,6 +346,17 @@ function renderFinanceMarkdown({ product, listing, recommended, ladder, months, 
     '| --- | --- | --- | --- | --- | --- |',
     ...months.map(
       (m) => `| ${m.month} | ${m.visitors} | ${m.units} | ${money(m.grossUsd)} | ${money(m.netUsd)} | ${money(m.cumulativeNetUsd)} |`
+    ),
+    '',
+    `## ${cash.length}-month cash view at ${money(best.priceUsd)}`,
+    '',
+    '| Month | Cost per sale | One-time cost | Copies | Cash in (net) | Cumulative cash |',
+    '| --- | --- | --- | --- | --- | --- |',
+    ...cash.map(
+      (m) =>
+        `| ${m.month} | ${money(a.perSaleCostUsd)} | ${money(a.oneTimeCostUsd)} | ${m.units} | ${money(m.netUsd)} | ${money(
+          round2(m.cumulativeNetUsd - a.oneTimeCostUsd)
+        )} |`
     ),
     '',
     '## Before you trust the forecast',
@@ -664,6 +677,14 @@ function buildFinancePackage({
   const priceUsd = recommended.priceUsd;
   const bestLadder = recommendPrice(assumptions, { ladder });
   const months = forecastMonths(priceUsd, assumptions, { months: HORIZON_MONTHS });
+  const cashView = forecastMonths(priceUsd, assumptions, { months: CASH_VIEW_MONTHS }).map((m) => ({
+    month: m.month,
+    visitors: m.visitors,
+    units: m.units,
+    grossUsd: m.grossUsd,
+    netUsd: m.netUsd,
+    cumulativeNetUsd: round2(m.cumulativeNetUsd - assumptions.oneTimeCostUsd)
+  }));
 
   const files = {
     'pricing.csv': renderPricingCsv({ product, listing, ladder, recommended, assumptions }),
@@ -681,6 +702,7 @@ function buildFinancePackage({
       recommended: { ...(recommended || unitEconomics(priceUsd, assumptions)), priceUsd },
       ladder,
       months,
+      cashView,
       assumptions,
       source: resolvedSalesSource,
       ladderBest: bestLadder,
@@ -704,9 +726,14 @@ function buildFinancePackage({
       // What the user actually has to sell to get their money back.
       breakEvenWithOneTimeUnits: summary.marginUsd > 0 ? Math.ceil(assumptions.oneTimeCostUsd / summary.marginUsd) : null,
       oneTimeCostUsd: assumptions.oneTimeCostUsd,
+      perSaleCostUsd: assumptions.perSaleCostUsd,
       horizonMonths: months.length,
       forecastUnits: last.cumulativeUnits,
       forecastNetUsd: last.cumulativeNetUsd,
+      cashMonths: cashView.length,
+      cashView,
+      cashTotalNetUsd: cashView[0] ? cashView[cashView.length - 1].cumulativeNetUsd : 0,
+      cashTotalUnits: cashView[0] ? cashView[cashView.length - 1].units : 0,
       // Recorded ledger totals (data/invoices.csv) — real numbers, separate from the forecast.
       invoiceCount: totals.invoiceCount,
       paidCount: totals.paidCount,
@@ -730,11 +757,17 @@ function buildFinancePackage({
       ledgerFile: 'invoices.csv',
       assumptions: {
         platformFeePct: assumptions.platformFeePct,
+        platformFeeFixedUsd: assumptions.platformFeeFixedUsd,
         paymentFeePct: assumptions.paymentFeePct,
+        paymentFeeFixedUsd: assumptions.paymentFeeFixedUsd,
         refundRatePct: assumptions.refundRatePct,
+        perSaleCostUsd: assumptions.perSaleCostUsd,
+        oneTimeCostUsd: assumptions.oneTimeCostUsd,
         monthlyVisitors: assumptions.monthlyVisitors,
         conversionPct: assumptions.conversionPct,
-        monthlyGrowthPct: assumptions.monthlyGrowthPct
+        monthlyGrowthPct: assumptions.monthlyGrowthPct,
+        referencePriceUsd: assumptions.referencePriceUsd,
+        priceElasticity: assumptions.priceElasticity
       },
       salesSource: resolvedSalesSource
     },
@@ -763,6 +796,7 @@ module.exports = {
   DEFAULT_ASSUMPTIONS,
   PRICE_POINTS,
   HORIZON_MONTHS,
+  CASH_VIEW_MONTHS,
   BASELINE_MONTHS,
   INVOICE_COLUMNS,
   normalizeAssumptions,

@@ -10,7 +10,8 @@ const { JobLoop } = require('./core/jobLoop');
 const { Scheduler, localDateKey, enqueueDailyRun } = require('./core/scheduler');
 const { createProvider, probeAuto } = require('./providers');
 const { runRoutine } = require('./routines/run');
-const { runTeam } = require('./team/team');
+const { runTeam, updateFinance, updateSalesLeads } = require('./team/team');
+const { savePastedLeads } = require('./sales');
 const { chatReply } = require('./chat');
 const { createServer } = require('./web/server');
 
@@ -303,6 +304,12 @@ async function main() {
     onChat: async (message, history) => {
       const provider = makeProvider();
       return chatReply({ provider, message, history });
+    },
+    onFinanceUpdate: async (overrides) => updateFinance({ store, config, overrides }),
+    onSaveLeads: async (text) => {
+      const out = savePastedLeads({ dataDir: config.dataDir, text });
+      if (out.ok) updateSalesLeads(store, { total: out.total });
+      return out;
     },
     onStartTeam: async (idea) => {
       const today = localDateKey();

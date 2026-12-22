@@ -62,9 +62,9 @@ Everything works from the top bar on desktop and the bottom bar on a phone.
 | **Market Research** | Finds the buyer, the pain and the angle | A short brief: niche, buyer, pain point, angle, format, price and outline |
 | **Coding** | Turns the brief into a product | A PDF guide or ZIP template pack in the outbox |
 | **Marketing** | Writes the storefront listing | Title, description, tags, price, plus listing fields for marketplaces |
-| **Sales** | Starts the first conversations | Reads `data/leads.csv`, drafts one message and three follow-ups per lead. It never sends anything. |
+| **Sales** | Starts the first conversations | An outreach plan, target customer types with a short pitch each, three follow-ups, and one message per lead from `data/leads.csv`. Paste leads on its dashboard. It never scrapes contacts and never sends anything. |
 | **Operations** | Keeps the daily run on schedule | Queue size, run count, last run time and schedule hour |
-| **Finance** | Prices the product and tracks money | Fees, margin, break-even, six-month forecast, plus totals from `data/invoices.csv` |
+| **Finance** | Prices the product and tracks money | Price, unit cost, break-even, a 12-month cash table with one chart, editable numbers on its dashboard, six-month forecast, plus totals from `data/invoices.csv` |
 
 All six run on one engine: research, produce, listing, then write. Each step writes straight to that agent's row, so the dashboards show real progress. A failed step shows the real error.
 

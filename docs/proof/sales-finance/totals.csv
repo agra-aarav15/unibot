@@ -1,0 +1,24 @@
+metric,value
+product,A Weekly Invoice Routine For Freelance Designers Playbook — Reusable Monthly Workflow (PDF)
+listed_price_usd,9
+sales_source,"1 paid invoice(s) recorded in data/invoices.csv; visitor counts are still an assumption, not a record"
+ledger_scope,all rows in data/invoices.csv
+invoices_recorded,1
+invoices_paid,1
+invoices_pending,0
+invoices_refunded,0
+invoices_void,0
+units_paid,1
+gross_paid_usd,9
+fees_paid_usd,1.58
+net_paid_usd,7.42
+units_pending,0
+gross_pending_usd,0
+net_pending_usd,0
+units_refunded,0
+gross_refunded_usd,0
+net_refunded_usd,0
+units_recorded,1
+gross_recorded_usd,9
+net_recorded_usd,7.42
+average_paid_price_usd,9
