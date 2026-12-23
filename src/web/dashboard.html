@@ -127,8 +127,8 @@
     margin: 0 0 8px; font: 500 12px/16px var(--font);
     letter-spacing: 0.01em; color: var(--muted-fg);
   }
-  h1 { margin: 0; font-size: 32px; line-height: 40px; letter-spacing: -0.02em; font-weight: 600; }
-  h2 { margin: 0 0 10px; font-size: 17px; line-height: 24px; letter-spacing: -0.008em; font-weight: 500; }
+  h1 { margin: 0; font-size: 32px; line-height: 40px; letter-spacing: -0.02em; font-weight: 600; text-wrap: balance; }
+  h2 { margin: 0 0 10px; font-size: 17px; line-height: 24px; letter-spacing: -0.008em; font-weight: 500; text-wrap: balance; }
   .sub { margin: 10px 0 0; color: var(--muted-fg); font-size: 14px; line-height: 20px; max-width: 60ch; }
   .muted { color: var(--muted-fg); }
   .mono { font-family: var(--mono); font-size: 12px; line-height: 16px; color: var(--faint-fg); }
@@ -185,6 +185,7 @@
   @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .2; } }
   @media (prefers-reduced-motion: reduce) {
     .status[data-state="running"] .dot, .side-dot { animation: none; }
+    .hero, .grid6, .scroll-rail { transform: none !important; }
     html { scroll-behavior: auto; }
   }
 
@@ -196,7 +197,12 @@
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 
   /* ---- agents overview ---- */
-  .hero { max-width: 720px; margin: 8px 0 36px; }
+  .hero { max-width: 720px; margin: 8px 0 36px; transform: translate3d(0, calc(var(--scroll-p, 0) * -14px), 0); }
+  .scroll-rail {
+    position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 60;
+    background: var(--primary); opacity: 0.45; transform-origin: left center;
+    transform: scaleX(var(--scroll-p, 0)); pointer-events: none;
+  }
   .ideabar { display: flex; gap: 8px; margin-top: 22px; }
   .ideabar input { flex: 1 1 auto; min-width: 0; padding: 11px 14px; font-size: 14px; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
@@ -209,16 +215,24 @@
   .sectionhead { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin: 0 0 12px; flex-wrap: wrap; }
   .sectionhead h2 { margin: 0; font-size: 17px; line-height: 24px; }
   .sectionhead > * { min-width: 0; overflow-wrap: anywhere; }
-  .grid6 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .grid6 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; transform: translate3d(0, calc((1 - var(--scroll-p, 0)) * 0px + var(--scroll-p, 0) * -6px), 0); }
   .agent-card {
+    position: relative;
     display: flex; flex-direction: column; gap: 10px; min-height: 176px; min-width: 0;
     padding: 16px; border: 1px solid var(--border); border-radius: 16px;
     background: var(--card); text-decoration: none; color: inherit;
     transition: background-color .15s ease, border-color .15s ease;
   }
+  .agent-card::before, .agent-card::after {
+    content: ""; position: absolute; width: 8px; height: 8px;
+    border-color: var(--input); border-style: solid; pointer-events: none; opacity: 0.65;
+  }
+  .agent-card::before { top: -1px; left: -1px; border-width: 1px 0 0 1px; border-top-left-radius: 16px; }
+  .agent-card::after { right: -1px; bottom: -1px; border-width: 0 1px 1px 0; border-bottom-right-radius: 16px; }
   .agent-card:hover { background: #282828; border-color: #f5f5f529; }
   .agent-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
   .agent-top { display: flex; align-items: center; gap: 10px; }
+  .agent-idx { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--faint-fg); letter-spacing: 0.04em; }
   .agent-icon {
     width: 32px; height: 32px; flex: 0 0 32px; border-radius: 10px;
     display: grid; place-items: center; background: var(--accent); color: var(--fg);
@@ -421,6 +435,7 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
+<div class="scroll-rail" aria-hidden="true"></div>
 
 <div class="app">
   <aside class="sidebar" aria-label="Sidebar">
@@ -945,9 +960,9 @@
       if (o.artifact) return o.artifact;
       if (o.title) return o.title;
       if (o.niche) return o.niche;
-      if (o.leadCount != null) return o.leadCount + ' lead draft(s)';
-      if (o.invoiceCount != null) return o.invoiceCount + ' invoice(s) · ' + money(o.netPaidUsd || 0) + ' net';
-      if (o.queuedJobs != null) return o.queuedJobs + ' job(s) in the queue';
+      if (o.leadCount != null) return o.leadCount + (o.leadCount === 1 ? ' lead draft' : ' lead drafts');
+      if (o.invoiceCount != null) return o.invoiceCount + (o.invoiceCount === 1 ? ' invoice' : ' invoices') + ' · ' + money(o.netPaidUsd || 0) + ' net';
+      if (o.queuedJobs != null) return o.queuedJobs + (o.queuedJobs === 1 ? ' job in the queue' : ' jobs in the queue');
     }
     if (agent.status === 'running') return 'Working now…';
     if (agent.status === 'queued') return 'In line…';
@@ -958,9 +973,9 @@
   function renderAgents() {
     const team = state.team || { agents: [], idea: '' };
     if (team.idea && !ideaDraft) ideaDraft = team.idea;
-    const cards = team.agents.map((a) =>
+    const cards = team.agents.map((a, i) =>
       '<a class="agent-card" href="#/agents/' + esc(a.id) + '" data-agent-card="' + esc(a.id) + '">' +
-      '<span class="agent-top">' + iconFor(a) + '<span class="agent-name">' + esc(a.name) + '</span></span>' +
+      '<span class="agent-top">' + iconFor(a) + '<span class="agent-name">' + esc(a.name) + '</span><span class="agent-idx">' + String(i + 1).padStart(2, '0') + '</span></span>' +
       '<span class="agent-role">' + esc(a.role) + '</span>' +
       '<span>' + statusBadge(a.status) + '</span>' +
       '<span class="agent-foot"><span class="agent-meta">' + esc(agentMetaLine(a)) + '</span><span class="open-link">Open →</span></span>' +
@@ -1576,6 +1591,22 @@
       }
     }, 1500);
   }
+
+  // ---- scroll motion ---------------------------------------------------------
+  (function initScrollMotion() {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      const p = Math.min(1, Math.max(0, (window.scrollY || 0) / max));
+      document.documentElement.style.setProperty('--scroll-p', p.toFixed(4));
+    };
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+  })();
 
   // ---- boot ------------------------------------------------------------------
 
