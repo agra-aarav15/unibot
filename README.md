@@ -70,7 +70,7 @@ All six run on one engine: research, produce, listing, then write. Each step wri
 
 ### Chat
 
-Chat uses the model source from Settings.
+Chat uses the model source from Settings. The model picker in the Chat header (the button with the source name) changes the source and model for chat without leaving the screen.
 
 - With **Ollama** or an API key, replies come from that model.
 - With the **offline sample**, UniBot says plainly that the reply is prewritten.
