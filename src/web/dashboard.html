@@ -22,6 +22,8 @@
     --sidebar-accent: #f5f5f514;
     --accent: #f5f5f51a;
     --primary: #f5f5f5;
+    /* Accent sampled from the desk photo in the chat hero. */
+    --photo-accent: #c98a3f;
     --primary-hover: #dbdbdb;
     --primary-fg: #121212;
     --link: #4d9bff;
@@ -72,10 +74,9 @@
     display: inline-flex; align-items: center; gap: 8px;
     text-decoration: none; font-weight: 600; font-size: 15px; letter-spacing: -0.01em;
   }
-  .logo {
-    width: 28px; height: 28px; border-radius: 8px; background: var(--primary); color: var(--primary-fg);
-    display: inline-grid; place-items: center; font-size: 14px; font-weight: 700; line-height: 1;
-  }
+  /* Wordmark only: the name is the logo, no letter tile. */
+  .logo { display: none; }
+  .brand { font-size: 16px; letter-spacing: -0.015em; }
   .side-nav { flex: 1 1 auto; overflow-y: auto; padding: 2px 8px 8px; scrollbar-width: none; }
   .side-nav::-webkit-scrollbar { display: none; }
   .side-group { display: flex; flex-direction: column; gap: 1px; padding: 4px 0 10px; }
@@ -165,7 +166,7 @@
   .btn:disabled { opacity: 0.5; cursor: default; }
   .card {
     background: var(--card); border: 1px solid var(--border); border-radius: 16px;
-    padding: 20px 24px;
+    padding: 20px 24px; position: relative;
   }
   .card + .card { margin-top: 16px; }
 
@@ -229,6 +230,12 @@
   }
   .agent-card::before { top: -1px; left: -1px; border-width: 1px 0 0 1px; border-top-left-radius: 16px; }
   .agent-card::after { right: -1px; bottom: -1px; border-width: 0 1px 1px 0; border-bottom-right-radius: 16px; }
+  /* Drawn corner reticle on every panel: a small detail, not a plain box. */
+  .card::before {
+    content: ""; position: absolute; top: 8px; right: 8px; width: 9px; height: 9px;
+    border-top: 1px solid rgba(245,245,245,.28); border-right: 1px solid rgba(245,245,245,.28);
+    pointer-events: none;
+  }
   .agent-card:hover { background: #282828; border-color: #f5f5f529; }
   .agent-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
   .agent-top { display: flex; align-items: center; gap: 10px; }
@@ -353,6 +360,32 @@
   .chat-note a { color: var(--link); }
   .chat-empty { text-align: center; padding: 48px 0 32px; }
   .chat-empty h1 { font-size: 32px; line-height: 40px; }
+  /* Hero photo: a real desk, cropped wide, with the headline sitting over it. */
+  .hero-shot {
+    position: relative; margin: 0 0 30px; border-radius: 16px; overflow: hidden;
+    border: 1px solid var(--border); background: #14100c;
+    display: flex; align-items: flex-end; min-height: 340px;
+  }
+  .hero-shot img {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; object-position: center 42%;
+  }
+  /* Darken under the copy so text stays legible over the photo at any width. */
+  .hero-shot::after {
+    content: ""; position: absolute; inset: 0;
+    background:
+      linear-gradient(to top, rgba(10,10,10,.97) 0%, rgba(10,10,10,.90) 42%, rgba(10,10,10,.62) 72%, rgba(10,10,10,.30) 100%);
+  }
+  .hero-shot .hero-copy {
+    position: relative; z-index: 1; padding: 26px 28px; text-align: left; max-width: 620px; width: 100%;
+  }
+  .hero-shot .hero-copy .eyebrow { color: var(--photo-accent); }
+  .hero-shot .hero-copy h1 { text-shadow: 0 1px 3px rgba(0,0,0,.85); }
+  .hero-shot .hero-copy .sub { margin: 8px 0 0; text-shadow: 0 1px 2px rgba(0,0,0,.7); }
+  .hero-vals { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 14px 0 0; padding: 0; list-style: none; }
+  .hero-vals li { font: 500 12px/16px var(--mono); color: var(--fg); letter-spacing: .02em; }
+  .hero-vals li b { color: var(--photo-accent); font-weight: 600; }
+  .hero-shot .chips { justify-content: flex-start; margin-top: 16px; }
   .chat-empty .sub { margin: 10px auto 0; }
   .chat-empty .chips { justify-content: center; margin-top: 20px; }
   .chat-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; flex: 1 1 auto; }
@@ -771,7 +804,7 @@
       '<input id="ob-payout" placeholder="e.g. store account under @yourname" />' +
       '<div class="hint">A note for you only. UniBot never logs in anywhere.</div></div>' +
       '<div class="row" style="margin-top:22px">' +
-      '<button type="submit" class="btn" id="ob-submit">Start UniBot</button>' +
+      '<button type="submit" class="btn" id="ob-submit">Open my assistant</button>' +
       '<span class="msg" id="ob-msg"></span>' +
       '</div>' +
       '</form>' +
@@ -844,13 +877,22 @@
       ? '<li class="msg-row assistant typing"><span class="msg-who">UniBot</span><div class="bubble">Thinking…</div></li>'
       : '';
     const empty = !chat.length && !chatBusy;
+    const agentCount = (state && state.team && state.team.agents && state.team.agents.length) || 6;
+    const runCount = (state && state.runs) ? state.runs.length : 0;
     const body = empty
-      ? '<div class="chat-empty">' +
+      ? '<div class="hero-shot">' +
+        '<img src="https://images.unsplash.com/photo-1497366754035-f200968a6e72?w=1100&q=72&fm=jpg" alt="A quiet desk by a window" width="1100" height="733" loading="eager" decoding="async" referrerpolicy="no-referrer" />' +
+        '<div class="hero-copy">' +
         '<p class="eyebrow">Private assistant · ' + esc(providerLabel) + '</p>' +
-        '<h1>How can I help?</h1>' +
-        '<p class="sub">Ask anything. UniBot answers on this PC when Ollama is on, or on the model source you picked. No account, no login, no cloud history.</p>' +
+        '<h1>Ask one thing. Six agents answer.</h1>' +
+        '<p class="sub">Research, coding, marketing, sales, operations and finance — each runs on this PC and keeps its own output. No account, no login, no cloud history.</p>' +
+        '<ul class="hero-vals">' +
+        '<li><b>' + agentCount + '</b> agents</li>' +
+        '<li><b>' + runCount + '</b> run' + (runCount === 1 ? '' : 's') + ' on record</li>' +
+        '<li><b>' + (state && state.today && state.today.price_usd ? '$' + state.today.price_usd : 'local') + '</b> today’s playbook</li>' +
+        '</ul>' +
         '<div class="chips">' + SUGGESTIONS.map((s) => '<button type="button" class="chip" data-suggest="' + esc(s) + '">' + esc(s) + '</button>').join('') + '</div>' +
-        '</div>'
+        '</div></div>'
       : '<ul class="chat-log" id="chat-log" aria-live="polite">' + rows + typing + '</ul>';
 
     view.innerHTML =
@@ -990,7 +1032,7 @@
       '<form id="idea-form" class="ideabar" autocomplete="off">' +
       '<label class="sr-only" for="idea-input">Your idea</label>' +
       '<input id="idea-input" placeholder="e.g. a meal-prep planner for students" maxlength="400" value="' + esc(ideaDraft) + '" />' +
-      '<button type="submit" class="btn" id="idea-submit"' + (ideaBusy ? ' disabled' : '') + '>' + (ideaBusy ? 'Starting…' : 'Build my team') + '</button>' +
+      '<button type="submit" class="btn" id="idea-submit"' + (ideaBusy ? ' disabled' : '') + '>' + (ideaBusy ? 'Starting…' : 'Assign this idea') + '</button>' +
       '</form>' +
       '<div class="chips">' +
       '<button type="button" class="chip" data-idea="a meal-prep planner for students">meal-prep planner for students</button>' +
