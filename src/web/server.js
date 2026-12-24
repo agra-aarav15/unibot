@@ -109,7 +109,9 @@ function createServer({
     `localhost:${config.port}`,
     `[::1]:${config.port}`,
     `127.0.0.1`,
-    `localhost`
+    `localhost`,
+    `asus.tail4626fa.ts.net:${config.port}`,
+    `asus.tail4626fa.ts.net`
   ]);
 
   function hostAllowed(req) {
